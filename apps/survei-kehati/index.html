@@ -394,6 +394,7 @@ html.hemat * { animation: none !important; transition: none !important; }
       <button type="button" id="mCompass" aria-label="Kompas" title="Kompas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m12 6 2.5 6h-5z" fill="#d33" stroke="#d33"/><path d="m12 18-2.5-6h5z"/></svg></button>
       <button type="button" id="mPoint" aria-pressed="false" aria-label="Buat titik" title="Buat titik"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z"/><path d="M12 7v6M9 10h6"/></svg></button>
       <button type="button" id="mRotate" aria-pressed="false" aria-label="Putar peta" title="Putar peta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/><path d="m12 8 2 5h-4z" fill="currentColor"/></svg></button>
+      <button type="button" id="mLayout" aria-label="Layout peta (cetak PDF atau gambar)" title="Layout peta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v16H3zM15 4v16M15 9h6M6 16l3-5 3 5z"/></svg></button>
       <button type="button" id="mPetaku" aria-label="Peta Saya (impor GeoPDF)" title="Peta Saya"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></svg></button>
     </div>
   </div>
@@ -419,6 +420,7 @@ html.hemat * { animation: none !important; transition: none !important; }
 <input type="file" id="importIn" accept=".json,application/json" hidden>
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/navtools.js"></script>
+<script src="layout-peta.js"></script>
 <script>
 'use strict';
 const APP_BUILD = '__BUILD__';   // diisi tanggal dan kode versi oleh workflow GitHub Pages
@@ -1116,7 +1118,7 @@ function renderSurvey() {
         <button type="button" class="btn ghost sm" data-a="aisurvey" ${obs.some(o => (o._photos || []).length) ? '' : 'disabled'}>Isi dengan AI dari foto survei ini</button>
       </div>
     </details>
-    <div class="row no-print"><button type="button" class="btn ghost" data-a="mapsurvey">Peta</button><button type="button" class="btn ghost" data-a="anasurvey">Analisis</button></div>
+    <div class="row no-print"><button type="button" class="btn ghost" data-a="mapsurvey">Peta</button><button type="button" class="btn ghost" data-a="anasurvey">Analisis</button><button type="button" class="btn ghost" data-a="layout">Layout peta</button></div>
     <button type="button" class="btn danger block" data-a="delsurvey">Hapus survei ini</button>`;
 }
 function obsItemHTML(s, o) {
@@ -1258,6 +1260,7 @@ $('app').addEventListener('click', async ev => {
     case 'stop': stopSurvey(s); break;
     case 'drawarea': MAP.focus = s.id; go({ v: 'peta' }); setTimeout(() => startDraw(s), 50); break;
     case 'mapsurvey': MAP.focus = s.id; go({ v: 'peta' }); break;
+    case 'layout': openLayout(s ? s.id : ''); break;
     case 'anasurvey': ANA.sid = s.id; go({ v: 'analisis' }); break;
     case 'aisurvey': aiEnqueue({ sid: s.id }); break;
     case 'addobs': { const no = newObs(s, b.dataset.tax); autoGPS(s, no); go({ v: 'obs', sid: s.id, id: no.id }); break; }
@@ -2461,6 +2464,40 @@ function obsCSV() {
   }
   return toCSV(rows);
 }
+/* Layout peta: luasan, jalur, catatan per kelompok, dan titik peta menjadi layer. Penyusunan dan
+   ekspornya ada di layout-peta.js. `sid` kosong berarti semua survei. */
+function openLayout(sid) {
+  const one = sid && S.surveys[sid], list = one ? [one] : Object.values(S.surveys);
+  const groups = new Map();
+  const add = (id, name, color, kind, geometry, properties, extra) => {
+    if (!groups.has(id)) groups.set(id, { id, name, color, kind, ...extra, geojson: { type: 'FeatureCollection', features: [] } });
+    groups.get(id).geojson.features.push({ type: 'Feature', properties, geometry });
+  };
+  const lonlat = p => [p[1], p[0]];
+  for (const s of list) {
+    const ring = s.area.mode === 'track' ? s.track : s.area.mode === '' ? s.area.coords : [];
+    if ((ring || []).length >= 3) add('luasan', 'Luasan survei', '#ffd23f', 'polygon', { type: 'Polygon', coordinates: [[...ring, ring[0]].map(lonlat)] }, { _label: surveyName(s) }, { label: false, alpha: 0.15 });
+    if ((s.track || []).length > 1) add('jalur', s.area.mode === 'transek' ? 'Jalur transek' : 'Jalur GPS', '#ff5a36', 'line', { type: 'LineString', coordinates: s.track.map(lonlat) }, { _label: surveyName(s) }, { label: false });
+    for (const o of Object.values(s.obs)) {
+      if (o.lat == null) continue;
+      const t = taxOf(o.tax), point = { type: 'Point', coordinates: [o.lon, o.lat] };
+      if (o.titik) add('obs:titik', TITIK_L, '#00acc1', 'point', point, { _label: titikName(o) }, { shape: 'kotak' });
+      else add('obs:' + t.k, t.l, o.tax === 'foto' ? '#9e9e9e' : t.c, 'point', point, { _label: o.nama || '' });
+    }
+  }
+  if (!one) for (const t of S.titik) add('penanda', 'Titik peta', '#8e44ad', 'point', { type: 'Point', coordinates: [t.lon, t.lat] }, { _label: t.nama || '', _color: t.c || '' }, { shape: 'segitiga' });
+  const layers = [...groups.values()];
+  layers.forEach(l => { if (l.kind === 'point' && l.label !== false) l.label = l.geojson.features.length <= 25; });
+  const dates = list.map(s => s.tanggal).filter(Boolean).sort(), who = [...new Set(list.map(s => s.pengamat).filter(Boolean))].join(', ');
+  const tanggal = !dates.length ? '' : dates[0] === dates[dates.length - 1] ? fmtDate(dates[0]) : `${fmtDate(dates[0])} sampai ${fmtDate(dates[dates.length - 1])}`;
+  const c = MAP.m && MAP.m.getCenter();
+  LayoutPeta.open({
+    app: 'survei-kehati', layers, view: c ? { lat: c.lat, lon: c.lng, zoom: MAP.m.getZoom() } : null,
+    title: `PETA KEANEKARAGAMAN HAYATI\n${one ? surveyName(one) + (one.lokasi && one.nama ? ', ' + one.lokasi : '') : 'Semua survei'}`,
+    source: `Survei KEHATI${tanggal ? ' ' + tanggal : ''}${who ? ', pengamat ' + who : ''}. Koordinat GPS/digitasi, datum WGS 84.`,
+  });
+}
+$('mLayout').addEventListener('click', () => openLayout(MAP.focus || ''));
 function geojson() {
   const F = [];
   for (const s of Object.values(S.surveys)) {
@@ -2590,6 +2627,10 @@ function renderData() {
       <span class="note">Nyalakan bila jalur GPS harus lengkap tanpa putus (browser menghentikan GPS saat layar mati), tetapi baterai jauh lebih boros. Tips lain: pakai tema gelap, kurangi kecerahan layar, dan unduh peta offline sebelum ke lapangan.</span>
     </div></section>
     <section class="section"><h2>Pengamat</h2><div class="fields"><div class="field w"><label>Nama pengamat utama</label><input type="text" data-prof="pengamat" value="${esc(S.profile.pengamat)}" placeholder="dipakai otomatis di survei baru"></div></div></section>
+    <section class="section"><h2>Layout peta</h2>
+      <p class="note">Susun lembar peta siap cetak: judul, legenda per kelompok satwa, skala, arah utara, grid koordinat, peta inset, sumber, dan logo. Simpan sebagai PDF, PNG, atau JPEG.</p>
+      <button type="button" class="btn block" data-a="layout">Buat layout peta</button>
+    </section>
     <section class="section"><h2>Ekspor data</h2>
       <p class="note">${Object.keys(S.surveys).length} survei · ${n} catatan. Paket berisi CSV (buka di Excel/Google Sheets): survei, pengamatan, analisis indeks, analisis jenis, INP vegetasi; peta GeoJSON & KML (QGIS, Google Earth); cadangan .json; dan semua foto.</p>
       <div class="row"><button type="button" class="btn" data-a="zipshare">Bagikan paket lengkap</button><button type="button" class="btn ghost" data-a="zip">Simpan paket lengkap</button></div>

@@ -251,6 +251,26 @@ function fit() {
   }
 }
 
+/* Bingkai lembar memuat seluruh area yang sedang tampil di peta aplikasi. false = pakai fit():
+   peta layar masih jauh (belum menunjuk satu lokasi) atau ukurannya belum ada. */
+function followScreen() {
+  const v = O.view, b = v && v.bounds;
+  if (!b || v.zoom < 9 || !(b[2] > b[0] && b[3] > b[1])) return false;
+  const { map } = page(), X0 = lon2X(b[0]), X1 = lon2X(b[2]), Y0 = lat2Y(b[1]), Y1 = lat2Y(b[3]);
+  const cy = (Y0 + Y1) / 2, c = Math.cos(Y2lat(cy) * D2R);
+  view = { cx: (X0 + X1) / 2, cy, n: niceScale(Math.max(100, (X1 - X0) * c / (map.w / 1000), (Y1 - Y0) * c / (map.h / 1000))) };
+  return true;
+}
+/* Ada objek layer ini di dalam bingkai peta? (dipakai legenda) */
+function inFrame(l, map) {
+  const [X0, Y1] = toMerc(map, map.x, map.y), [X1, Y0] = toMerc(map, map.x + map.w, map.y + map.h);
+  return l.geojson.features.some(f => {
+    let a = 1e12, b = -1e12, c = 1e12, d = -1e12;
+    eachCoord(f.geometry, p => { const X = lon2X(p[0]), Y = lat2Y(p[1]); a = Math.min(a, X); b = Math.max(b, X); c = Math.min(c, Y); d = Math.max(d, Y); });
+    return b >= X0 && a <= X1 && d >= Y0 && c <= Y1;
+  });
+}
+
 /* ---------- tile ---------- */
 const TILES = new Map();
 let onTile = () => {};
@@ -401,8 +421,8 @@ function drawGrid(ctx, ppm, map, k) {
     });
   });
 }
-function legendItems() {
-  const items = allLayers().filter(l => !l.hide).map(l => ({ name: l.name, l }));
+function legendItems(map) {
+  const items = allLayers().filter(l => !l.hide && inFrame(l, map)).map(l => ({ name: l.name, l }));
   Object.entries(overlayDefs()).forEach(([id, d]) => { if (CFG.over[id]) items.push({ name: d.l, overlay: d }); });
   return items;
 }
@@ -423,11 +443,11 @@ function drawBox(ctx, ppm, pg, id, b, stats) {
     lines.forEach(([s, size, bold]) => { text(ctx, ppm, s, id === 'title' ? b.x + b.w / 2 : b.x + pad, y + size * 0.6, size, { bold, align: id === 'title' ? 'center' : 'left' }); y += size * 1.2; });
   } else if (id === 'legend') {
     text(ctx, ppm, CFG.legendTitle, b.x + pad, b.y + pad + 2 * k, 3.4 * k, { bold: true });
-    const items = legendItems(), top = b.y + pad + 5.5 * k, avail = b.y + b.h - top - pad * 0.5;
+    const items = legendItems(pg.map), top = b.y + pad + 5.5 * k, avail = b.y + b.h - top - pad * 0.5;
     let fs = 2.6 * k, cols = 1, rows;
     for (let i = 0; i < 40; i++) { rows = Math.max(1, Math.floor(avail / (fs * 1.75))); cols = Math.max(1, Math.ceil(items.length / rows)); if (cols === 1 || (b.w / cols > fs * 13) || fs < 1.4 * k) break; fs *= 0.93; }
     const cw = (b.w - pad) / cols;
-    if (!items.length) text(ctx, ppm, 'Belum ada layer.', b.x + pad, top + 2 * k, fs, { color: '#666' });
+    if (!items.length) text(ctx, ppm, 'Tidak ada data di area ini.', b.x + pad, top + 2 * k, fs, { color: '#666' });
     items.forEach((it, i) => {
       const x = b.x + pad + Math.floor(i / rows) * cw, y = top + (i % rows) * fs * 1.75 + fs * 0.85, sw = fs * 1.9;
       if (it.overlay) rect(ctx, ppm, x, y - fs * 0.55, sw, fs * 1.1, it.overlay.color);
@@ -570,7 +590,7 @@ async function doExport(kind) {
 
 /* ---------- antarmuka ---------- */
 const CSS = `
-.lp{position:fixed;inset:0;z-index:100000;display:flex;background:#e9edf0;color:#17232b;font:14px/1.4 system-ui,sans-serif}
+.lp{position:fixed;inset:0;z-index:100000;display:flex;background:#e9edf0;color:#17232b;font:14px/1.4 system-ui,sans-serif;touch-action:pan-x pan-y}
 .lp *{box-sizing:border-box}
 .lp-side{width:330px;flex:none;display:flex;flex-direction:column;background:#fff;border-right:1px solid #cfd8dd;min-height:0}
 .lp-head{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#14332a;color:#fff}
@@ -590,8 +610,8 @@ const CSS = `
 .lp-layer input[type=color]{width:34px;height:30px;padding:0;border:0;background:none}
 .lp-layer .lp-sub{grid-column:2/5;display:flex;gap:10px;align-items:center;font-size:12px}
 .lp-layer .lp-sub select{width:auto;padding:3px}
-.lp-stage{flex:1;min-width:0;min-height:0;display:flex;align-items:center;justify-content:center;padding:14px;overflow:hidden}
-.lp-stage canvas{touch-action:none;background:#fff;box-shadow:0 3px 18px rgba(0,0,0,.25);cursor:grab}
+.lp-stage{flex:1;min-width:0;min-height:0;display:flex;align-items:center;justify-content:center;padding:14px;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.lp-stage canvas{background:#fff;box-shadow:0 3px 18px rgba(0,0,0,.25);cursor:grab}
 .lp-hint{font-size:12px;color:#5a6b75;margin:6px 0}
 .lp-stage{position:relative}
 .lp-msg{position:absolute;left:12px;right:12px;bottom:12px;padding:10px 14px;border-radius:10px;background:#14332a;color:#fff;font-size:13px}
@@ -677,30 +697,46 @@ const redraw = () => { if (!raf && ui) raf = requestAnimationFrame(paint); };
 function pointer(c) {
   const pts = new Map(); let drag = null;
   const mm = e => { const r = c.getBoundingClientRect(), pg = page(); return [(e.clientX - r.left) / r.width * pg.W, (e.clientY - r.top) / r.height * pg.H]; };
-  const zoomAt = (x, y, f) => {
-    const { map } = page(), [X, Y] = toMerc(map, x, y), n = Math.max(100, Math.min(8e7, view.n * f)), r = n / view.n;
-    view.n = n; view.cx = X + (view.cx - X) * r; view.cy = Y + (view.cy - Y) * r; redraw();
+  // Titik bumi di bawah (x0, y0) dipindah ke (x1, y1) sambil skala dikali f.
+  const zoomMove = (x0, y0, x1, y1, f) => {
+    const { map } = page(), [X, Y] = toMerc(map, x0, y0), n = Math.max(100, Math.min(8e7, view.n * f)), m = mercPerMm() * (n / view.n);
+    view.n = n; view.cx = X - (x1 - map.x - map.w / 2) * m; view.cy = Y + (y1 - map.y - map.h / 2) * m; redraw();
   };
+  const panFrom = (x, y) => ({ type: 'map', x, y, cx: view.cx, cy: view.cy });
   const saveBox = (pg, id, b) => { (CFG.boxes[pg.key] || (CFG.boxes[pg.key] = {}))[id] = [b.x, b.y, b.w, b.h]; };
-  c.addEventListener('pointerdown', e => {
-    c.setPointerCapture(e.pointerId); pts.set(e.pointerId, mm(e));
-    if (pts.size > 1) { drag = { type: 'pinch' }; return; }
+  // Jari kedua berarti cubit: kotak yang sempat tergeser jari pertama dikembalikan.
+  const undoBox = () => {
+    if (!drag || !drag.moved || !drag.id) return;
+    const key = page().key;
+    if (drag.saved) CFG.boxes[key][drag.id] = drag.saved; else delete CFG.boxes[key][drag.id];
+  };
+  // Didengarkan di seluruh area pratinjau: di HP lembarnya kecil, jari sering jatuh di sekitarnya.
+  const stage = c.parentElement;
+  stage.addEventListener('pointerdown', e => {
+    stage.setPointerCapture(e.pointerId); pts.set(e.pointerId, mm(e));
+    if (pts.size > 1) { undoBox(); drag = { type: 'pinch' }; sel = null; redraw(); return; }
     const [x, y] = mm(e), pg = page(), tol = 12 / ppmView;
     const inside = b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
     if (sel && !CFG.off[sel]) { const b = pg.boxes[sel]; if (Math.hypot(x - b.x - b.w, y - b.y - b.h) < tol) { drag = { type: 'size', id: sel, b: { ...b }, x, y }; return; } }
     const id = Object.keys(ELEMENTS).reverse().find(i => !CFG.off[i] && inside(pg.boxes[i]));
     sel = id || null;
-    drag = id ? { type: 'box', id, b: { ...pg.boxes[id] }, x, y } : inside(pg.map) ? { type: 'map', x, y, cx: view.cx, cy: view.cy } : null;
+    drag = id ? { type: 'box', id, b: { ...pg.boxes[id] }, x, y } : inside(pg.map) ? panFrom(x, y) : null;
+    if (drag && drag.id) drag.saved = (CFG.boxes[pg.key] || {})[drag.id];
     redraw();
   });
-  c.addEventListener('pointermove', e => {
+  stage.addEventListener('pointermove', e => {
     if (!pts.has(e.pointerId)) return;
     const before = [...pts.values()], p = mm(e); pts.set(e.pointerId, p);
     if (!drag) return;
     if (drag.type === 'pinch') {
       const after = [...pts.values()]; if (after.length < 2) return;
       const d = a => Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]);
-      if (d(after) > 1) zoomAt((after[0][0] + after[1][0]) / 2, (after[0][1] + after[1][1]) / 2, d(before) / d(after));
+      const mid = a => [(a[0][0] + a[1][0]) / 2, (a[0][1] + a[1][1]) / 2];
+      if (d(before) > 1 && d(after) > 1) {
+        const { map } = page(), [x0, y0] = mid(before), [x1, y1] = mid(after);
+        const x = Math.max(map.x, Math.min(map.x + map.w, x0)), y = Math.max(map.y, Math.min(map.y + map.h, y0));
+        zoomMove(x, y, x + x1 - x0, y + y1 - y0, d(before) / d(after));
+      }
       return;
     }
     const dx = p[0] - drag.x, dy = p[1] - drag.y, pg = page();
@@ -709,13 +745,17 @@ function pointer(c) {
       const b = { ...drag.b };
       if (drag.type === 'box') { b.x = Math.max(0, Math.min(pg.W - b.w, b.x + dx)); b.y = Math.max(0, Math.min(pg.H - b.h, b.y + dy)); }
       else { b.w = Math.max(20 * pg.k, b.w + dx); b.h = Math.max(9 * pg.k, b.h + dy); }
-      saveBox(pg, drag.id, b);
+      saveBox(pg, drag.id, b); drag.moved = true;
     }
     redraw();
   });
-  const up = e => { pts.delete(e.pointerId); if (!pts.size) { drag = null; persist(); } };
-  c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
-  c.addEventListener('wheel', e => { e.preventDefault(); const [x, y] = mm(e), { map } = page(); if (x >= map.x && x <= map.x + map.w && y >= map.y && y <= map.y + map.h) zoomAt(x, y, e.deltaY > 0 ? 1.18 : 1 / 1.18); }, { passive: false });
+  const up = e => {
+    if (!pts.delete(e.pointerId)) return;
+    if (!pts.size) { drag = null; persist(); }
+    else if (pts.size === 1 && drag && drag.type === 'pinch') drag = panFrom(...pts.values().next().value);
+  };
+  stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+  c.addEventListener('wheel', e => { e.preventDefault(); const [x, y] = mm(e), { map } = page(); if (x >= map.x && x <= map.x + map.w && y >= map.y && y <= map.y + map.h) zoomMove(x, y, x, y, e.deltaY > 0 ? 1.18 : 1 / 1.18); }, { passive: false });
 }
 function loadLogos() {
   logoImgs = [];
@@ -791,7 +831,8 @@ function close() {
   ui.remove(); ui = null; onTile = () => {};
   if (pushed) { pushed = false; history.back(); }
 }
-/* options: { app, title, source, layers:[{id,name,color,kind,geojson,dashed,shape,label}], view:{lat,lon,zoom} } */
+/* options: { app, title, source, layers:[{id,name,color,kind,geojson,dashed,shape,label}], view:{lat,lon,zoom,bounds} }
+   view.bounds [barat, selatan, timur, utara] = area peta di layar; bila diisi, lembar mengikutinya. */
 function open(options) {
   if (ui) return;
   O = options; K = 'layout-peta:' + (O.app || 'umum'); CFG = load(); sel = null;
@@ -807,7 +848,7 @@ function open(options) {
   window.addEventListener('resize', onResize); window.addEventListener('keydown', onKey);
   onTile = redraw;
   history.pushState(history.state, ''); pushed = true; window.addEventListener('popstate', onPop);
-  renderLists(); fit(); loadLogos(); pointer(ui.querySelector('canvas'));
+  renderLists(); if (!followScreen()) fit(); loadLogos(); pointer(ui.querySelector('canvas'));
   requestAnimationFrame(paint);
 }
 window.LayoutPeta = { open, close };

@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#111214">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Peta Dunia</title>
+<style>
+  :root{--ink:#e8e4d8;--gold:#c9b98a;--muted:#8f8b7d;--line:#33363d;--dark:#111214}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--dark);color:var(--ink);
+    font:14px/1.45 Georgia,serif;-webkit-text-size-adjust:100%}
+  #stage{position:fixed;inset:0;overflow:hidden;background:#0c0d0f;touch-action:none;cursor:grab}
+  #stage.drag{cursor:grabbing}
+  #map{position:absolute;inset:0;overflow:hidden;isolation:isolate}
+  .ly{position:absolute;inset:0;overflow:hidden}
+  /* relief hanya menggelapkan terrain; tanpa multiply ia menutup citra dengan warna putih */
+  #lyHill{mix-blend-mode:multiply}
+  .ly img{position:absolute;left:0;top:0;display:block;opacity:0;transition:opacity .2s linear;
+    -webkit-user-drag:none;user-select:none;-webkit-user-select:none;will-change:transform}
+  .ly img.on{opacity:1}
+
+  /* judul kecil di atas peta */
+  #top{position:absolute;left:12px;top:calc(10px + env(safe-area-inset-top));z-index:5;
+    background:rgba(10,10,12,.76);border:1px solid var(--line);padding:7px 11px;pointer-events:none}
+  #top b{display:block;font-size:12px;letter-spacing:.18em;font-weight:400;color:var(--gold)}
+  #top span{display:block;font-size:10px;color:var(--muted);margin-top:1px}
+
+  /* kredit peta, wajib tampil */
+  #attr{position:absolute;left:8px;right:8px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:4;
+    font-size:9.5px;line-height:1.4;color:#c4bfb1;text-align:center;pointer-events:none;
+    background:rgba(10,10,12,.64);border:1px solid #2a2c31;border-radius:3px;padding:4px 7px;
+    text-shadow:0 1px 2px #000}
+  #attr b{font-weight:400;color:#c9b98a}
+
+  /* tombol lapisan */
+  #btnLayers{position:absolute;left:12px;bottom:calc(58px + env(safe-area-inset-bottom));z-index:8;
+    min-height:44px;padding:0 15px;font:13px Georgia,serif;color:var(--gold);
+    background:rgba(10,10,12,.84);border:1px solid var(--line);border-radius:22px;cursor:pointer;
+    touch-action:manipulation;display:flex;align-items:center;gap:7px}
+  #btnLayers:active{background:#3e3a30}
+  #btnLayers i{display:block;width:14px;height:10px;border-top:2px solid currentColor;
+    border-bottom:2px solid currentColor;position:relative}
+  #btnLayers i::after{content:"";position:absolute;left:0;right:0;top:3px;border-top:2px solid currentColor}
+
+  /* perbesar / perkecil */
+  #zoom{position:absolute;right:12px;bottom:calc(58px + env(safe-area-inset-bottom));z-index:8;
+    display:flex;flex-direction:column;gap:7px}
+  #zoom button{width:48px;height:48px;padding:0;font:24px/1 Georgia,serif;color:var(--gold);
+    background:rgba(10,10,12,.84);border:1px solid var(--line);border-radius:24px;cursor:pointer;
+    touch-action:manipulation}
+  #zoom button:active{background:#3e3a30}
+
+  /* panel lapisan dari bawah */
+  #sheet{position:fixed;left:0;right:0;bottom:0;z-index:20;max-height:76dvh;overflow-y:auto;
+    background:rgba(17,18,20,.98);border-top:1px solid var(--line);border-radius:18px 18px 0 0;
+    padding:8px 18px calc(20px + env(safe-area-inset-bottom));transform:translateY(105%);
+    transition:transform .24s ease;box-shadow:0 -10px 30px rgba(0,0,0,.45)}
+  #sheet.open{transform:translateY(0)}
+  #sheet .grab{width:42px;height:4px;border-radius:2px;background:#4a4c52;margin:0 auto 12px}
+  #sheet h2{font-size:14px;letter-spacing:.14em;font-weight:400;margin:0 0 2px}
+  #btnClose{position:absolute;right:12px;top:10px;width:40px;height:40px;padding:0;
+    font:22px/1 Georgia,serif;color:var(--muted);background:none;border:1px solid var(--line);
+    border-radius:20px;cursor:pointer;touch-action:manipulation}
+  #btnClose:active{color:var(--gold);background:#2a2c31}
+  #sheet p.sub{font-size:11.5px;color:var(--muted);margin:0 0 14px}
+  .presets{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 16px}
+  .presets button{min-height:46px;padding:8px 6px;font:13px Georgia,serif;color:var(--gold);
+    background:#1b1d21;border:1px solid var(--line);border-radius:4px;cursor:pointer;touch-action:manipulation}
+  .presets button:active{background:#3e3a30}
+  .lyrow{display:flex;align-items:flex-start;gap:10px;padding:9px 0;border-top:1px solid #24262b}
+  .lyrow label{display:flex;align-items:center;gap:10px;font-size:14px;cursor:pointer;flex:1}
+  .lyrow input[type=checkbox]{accent-color:var(--gold);width:19px;height:19px;flex:0 0 auto}
+  .lyrow .op{font-size:10.5px;color:var(--muted);margin:2px 0 0 29px}
+  .lyrow .op input[type=range]{width:100%;max-width:220px;accent-color:var(--gold);vertical-align:middle}
+  .credit{font-size:10.5px;color:var(--muted);line-height:1.55;margin-top:14px;border-top:1px solid #24262b;padding-top:12px}
+  .credit b{color:var(--gold);font-weight:400}
+
+  /* mode sisip: judul aplikasi induk tidak ditimpa; ui=0 menyembunyikan kontrol */
+  html.embed #top{display:none}
+  html.noui #top,html.noui #btnLayers,html.noui #zoom,html.noui #sheet{display:none!important}
+
+  @media (min-width:760px){
+    #sheet{left:auto;right:18px;bottom:18px;width:330px;border:1px solid var(--line);
+      border-radius:12px;transform:translateY(calc(100% + 30px))}
+    #sheet.open{transform:translateY(0)}
+    #btnLayers{left:18px;bottom:70px}
+    #zoom{right:18px;bottom:70px}
+    #attr{bottom:16px;text-align:left;right:auto;max-width:520px}
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="map">
+    <div class="ly" id="lyCitra"></div>
+    <div class="ly" id="lyHill"></div>
+    <div class="ly" id="lyLabels"></div>
+  </div>
+
+  <div id="top"><b>PETA DUNIA</b><span id="zlbl">memuat</span></div>
+
+  <button type="button" id="btnLayers" aria-expanded="false">
+    <i aria-hidden="true"></i> Lapisan
+  </button>
+  <div id="zoom">
+    <button type="button" id="zin" aria-label="Perbesar" title="Perbesar">+</button>
+    <button type="button" id="zout" aria-label="Perkecil" title="Perkecil">&minus;</button>
+  </div>
+
+  <div id="attr"><b>Esri</b> World Imagery, Hillshade, Places &middot; Powered by Esri</div>
+</div>
+
+<div id="sheet" aria-label="Panel lapisan">
+  <div class="grab"></div>
+  <button type="button" id="btnClose" aria-label="Tutup panel">&times;</button>
+  <h2>LAPISAN PETA DUNIA</h2>
+  <p class="sub">Geser satu jari. Cubit dua jari atau pakai tombol + / &minus;.</p>
+
+  <div class="presets">
+    <button type="button" data-preset="satelit">Satelit</button>
+    <button type="button" data-preset="fisik">Fisik</button>
+    <button type="button" data-preset="citra">Citra saja</button>
+    <button type="button" data-preset="dunia">Seluruh dunia</button>
+  </div>
+
+  <div class="lyrow">
+    <div style="flex:1">
+      <label><input type="checkbox" id="cCitra" checked> Citra satelit</label>
+      <div class="op">Esri World Imagery</div>
+    </div>
+  </div>
+  <div class="lyrow">
+    <div style="flex:1">
+      <label><input type="checkbox" id="cLabels" checked> Batas &amp; nama tempat</label>
+      <div class="op">Esri World Boundaries and Places</div>
+    </div>
+  </div>
+  <div class="lyrow">
+    <div style="flex:1">
+      <label><input type="checkbox" id="cHill"> Relief (hillshade)</label>
+      <div class="op">opasitas <input type="range" id="oHill" min="0" max="100" value="60"></div>
+    </div>
+  </div>
+
+  <div class="credit">
+    Peta memakai ubin online Esri, jadi perlu koneksi internet. Citra dan relief tetap menjadi
+    milik penyedia data. Sumber relief: Airbus, USGS, NGA, NASA, CGIAR, NLS, OS, NMA,
+    Geodatastyrelsen, GSA, GSI, Intermap, dan GIS User Community.<br><br>
+    <b>Tips:</b> mode Fisik menumpuk relief di atas citra. Turunkan opasitas relief bila
+    bayangan gunung terlalu gelap.
+  </div>
+</div>
+
+<script>
+  const el = id => document.getElementById(id);
+
+  // ---- peta dunia: ubin Web Mercator 256 px ----
+  const TILE = 256;
+  const MAXZ = 18;
+  const stage = el('stage');
+
+  // ---- mode sisip untuk iframe atau WebView aplikasi induk ----
+  const qs = new URLSearchParams(location.search);
+  const MAP_SOURCE = 'kehati-world-map';
+  const uiOn = qs.get('ui') !== '0';
+  if (qs.get('embed') === '1' || !uiOn) document.documentElement.classList.add('embed');
+  if (!uiOn) document.documentElement.classList.add('noui');
+  const qLat = parseFloat(qs.get('lat'));
+  const qLon = parseFloat(qs.get('lon'));
+  const qZ = parseFloat(qs.get('z'));
+  const qPreset = qs.get('preset');
+
+  // Titik pusat disimpan dalam koordinat dunia 0..1 (x = bujur, y = Mercator).
+  // Dengan begitu geser dan cubit tidak bergantung pada level ubin.
+  let z = 2, cwx = lonToX(110), cwy = latToY(10);
+  let minZ = 0.5, stageW = 0, stageH = 0, siap = false;
+
+  function worldSize(vz) { return TILE * Math.pow(2, vz); }
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+
+  function lonToX(lon) { return (lon + 180) / 360; }
+  function xToLon(x) { return x * 360 - 180; }
+  function latToY(lat) {
+    const s = Math.sin(clamp(lat, -85.0511, 85.0511) * Math.PI / 180);
+    return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
+  }
+  function yToLat(y) {
+    return Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180 / Math.PI;
+  }
+
+  // ---- tiga tumpukan ubin ----
+  const LAYERS = {
+    citra: {
+      box: 'lyCitra', on: true, opacity: 1,
+      // Esri memakai urutan z/y/x, bukan z/x/y
+      url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile'
+    },
+    hill: {
+      box: 'lyHill', on: false, opacity: 0.6,
+      url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile'
+    },
+    labels: {
+      box: 'lyLabels', on: true, opacity: 1,
+      url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile'
+    }
+  };
+  for (const n in LAYERS) {
+    LAYERS[n].boxEl = el(LAYERS[n].box);
+    LAYERS[n].tiles = new Map();  // ubin yang sedang di DOM
+    LAYERS[n].cache = new Map();  // ubin yang sudah diunduh
+  }
+
+  function clampCenter() {
+    cwx = ((cwx % 1) + 1) % 1;
+    const W = worldSize(z);
+    if (stageH >= W) {
+      cwy = 0.5;
+    } else {
+      const half = stageH / (2 * W);
+      cwy = clamp(cwy, half, 1 - half);
+    }
+  }
+
+  // ---- gambar ubin yang terlihat ----
+  function drawLayer(n) {
+    const L = LAYERS[n];
+    L.boxEl.style.display = L.on ? 'block' : 'none';
+    L.boxEl.style.opacity = L.opacity;
+    if (!L.on) return;
+
+    const zt = clamp(Math.round(z), 0, MAXZ);
+    const nTiles = Math.pow(2, zt);
+    const W = worldSize(z);
+    const ts = W / nTiles;                 // ukuran ubin di layar (px CSS)
+    const ctx = cwx * nTiles;
+    const cty = cwy * nTiles;
+
+    // rentang ubin yang menyentuh layar; sumbu x boleh keluar batas karena bumi berulang
+    const x0 = Math.floor(ctx - stageW / (2 * ts));
+    const x1 = Math.floor(ctx + stageW / (2 * ts));
+    const y0 = Math.max(0, Math.floor(cty - stageH / (2 * ts)));
+    const y1 = Math.min(nTiles - 1, Math.floor(cty + stageH / (2 * ts)));
+
+    const want = new Set();
+    for (let ty = y0; ty <= y1; ty++) {
+      for (let tx = x0; tx <= x1; tx++) {
+        const left = stageW / 2 + (tx - ctx) * ts;
+        const top = stageH / 2 + (ty - cty) * ts;
+        if (left > stageW || left + ts < 0 || top > stageH || top + ts < 0) continue;
+
+        const key = zt + '/' + tx + '/' + ty;
+        want.add(key);
+        let im = L.tiles.get(key);
+        if (!im) {
+          im = L.cache.get(key);
+          if (!im) {
+            const wx = ((tx % nTiles) + nTiles) % nTiles;
+            im = document.createElement('img');
+            im.alt = '';
+            im.decoding = 'async';
+            im.src = L.url + '/' + zt + '/' + ty + '/' + wx;
+            im.addEventListener('load', () => im.classList.add('on'));
+            im.addEventListener('error', () => { im.remove(); L.cache.delete(key); L.tiles.delete(key); });
+            L.cache.set(key, im);
+          }
+          L.tiles.set(key, im);
+        }
+        im.style.width = (ts + 0.5) + 'px';
+        im.style.height = (ts + 0.5) + 'px';
+        im.style.transform = 'translate(' + left + 'px,' + top + 'px)';
+        if (!im.parentNode) L.boxEl.appendChild(im);
+        if (im.complete && im.naturalWidth) im.classList.add('on');
+      }
+    }
+
+    // ubin yang tidak terlihat dilepas dari DOM, tetapi tetap disimpan sebentar di cache
+    for (const [key, im] of L.tiles) {
+      if (!want.has(key)) { im.remove(); L.tiles.delete(key); }
+    }
+    if (L.cache.size > 360) {
+      for (const [key, im] of L.cache) {
+        if (!im.parentNode) { L.cache.delete(key); if (L.cache.size <= 300) break; }
+      }
+    }
+  }
+
+  // ---- HUD ----
+  function updateHud() {
+    const lat = yToLat(cwy), lon = xToLon(cwx);
+    const ns = lat >= 0 ? 'LU' : 'LS';
+    const ew = lon >= 0 ? 'BT' : 'BB';
+    el('zlbl').textContent = Math.abs(lat).toFixed(1) + '\u00b0 ' + ns + '  ' +
+      Math.abs(lon).toFixed(1) + '\u00b0 ' + ew + '  \u00b7  z' + z.toFixed(1);
+  }
+
+  let pending = false;
+  function render() {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      clampCenter();
+      for (const n in LAYERS) drawLayer(n);
+      updateHud();
+    });
+  }
+
+  // ---- perbesar pada satu titik layar ----
+  function zoomAt(nz, sx, sy) {
+    nz = clamp(nz, minZ, MAXZ);
+    const w0 = worldSize(z), w1 = worldSize(nz);
+    const ax = cwx + (sx - stageW / 2) / w0;
+    const ay = cwy + (sy - stageH / 2) / w0;
+    z = nz;
+    cwx = ax - (sx - stageW / 2) / w1;
+    cwy = ay - (sy - stageH / 2) / w1;
+    render();
+  }
+
+  function panBy(dx, dy) {
+    const W = worldSize(z);
+    cwx -= dx / W;
+    cwy -= dy / W;
+    render();
+  }
+
+  // Tampilan seluruh dunia sengaja boleh di bawah minZ supaya bola dunia utuh
+  // terlihat. Di mode ini ruang kosong atas/bawah ditutup latar gelap.
+  function worldView() {
+    z = Math.max(0, Math.log2(Math.min(stageW, stageH) / TILE) - 0.04);
+    cwx = 0.5;
+    cwy = 0.5;
+    render();
+  }
+
+  // ---- sentuh dan mouse ----
+  const pointers = new Map();
+  let drag = null, pinch = null;
+
+  function mid() {
+    const p = [...pointers.values()].slice(0, 2);
+    const r = stage.getBoundingClientRect();
+    return {
+      x: (p[0].x + p[1].x) / 2 - r.left,
+      y: (p[0].y + p[1].y) / 2 - r.top,
+      d: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y)
+    };
+  }
+
+  function startPinch() {
+    const t = mid();
+    pinch = { d0: Math.max(1, t.d), z0: z, ax: cwx, ay: cwy, x: t.x, y: t.y };
+  }
+
+  function movePinch() {
+    if (!pinch) { startPinch(); return; }
+    const t = mid();
+    if (t.d < 8) return;
+    const nz = clamp(pinch.z0 + Math.log2(t.d / pinch.d0), minZ, MAXZ);
+    const w0 = worldSize(pinch.z0), w1 = worldSize(nz);
+    // titik dunia di bawah titik tengah jari tetap di tempatnya
+    const ax = pinch.ax + (pinch.x - stageW / 2) / w0;
+    const ay = pinch.ay + (pinch.y - stageH / 2) / w0;
+    z = nz;
+    cwx = ax - (t.x - stageW / 2) / w1;
+    cwy = ay - (t.y - stageH / 2) / w1;
+    render();
+  }
+
+  stage.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || e.target.closest('#zoom') || e.target.closest('#btnLayers')) return;
+    // sentuh peta di atas panel = tutup panel, lalu geser seperti biasa
+    if (el('sheet').classList.contains('open')) setSheet(false);
+    try { stage.setPointerCapture(e.pointerId); } catch (err) { /* sentuhan sintetis */ }
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1) {
+      drag = { x: e.clientX, y: e.clientY };
+      stage.classList.add('drag');
+    } else {
+      drag = null;
+      startPinch();
+    }
+  });
+
+  stage.addEventListener('pointermove', e => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size >= 2) { movePinch(); return; }
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    drag.x = e.clientX; drag.y = e.clientY;
+    panBy(dx, dy);
+  });
+
+  function endPointer(e) {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinch = null;
+    if (pointers.size === 0) {
+      drag = null;
+      stage.classList.remove('drag');
+    } else if (pointers.size === 1) {
+      const p = [...pointers.values()][0];
+      drag = { x: p.x, y: p.y };
+    }
+  }
+  stage.addEventListener('dragstart', e => e.preventDefault());
+  stage.addEventListener('pointerup', endPointer);
+  stage.addEventListener('pointercancel', endPointer);
+
+  stage.addEventListener('wheel', e => {
+    e.preventDefault();
+    const r = stage.getBoundingClientRect();
+    zoomAt(z - e.deltaY * 0.0016, e.clientX - r.left, e.clientY - r.top);
+  }, { passive: false });
+
+  stage.addEventListener('dblclick', e => {
+    if (e.target.closest('#zoom') || e.target.closest('#btnLayers')) return;
+    const r = stage.getBoundingClientRect();
+    zoomAt(z + 1, e.clientX - r.left, e.clientY - r.top);
+  });
+
+  el('zin').addEventListener('click', () => zoomAt(z + 0.75, stageW / 2, stageH / 2));
+  el('zout').addEventListener('click', () => zoomAt(z - 0.75, stageW / 2, stageH / 2));
+
+  // ---- panel lapisan ----
+  function setSheet(open) {
+    el('sheet').classList.toggle('open', open);
+    el('btnLayers').setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  el('btnLayers').addEventListener('click', () => setSheet(!el('sheet').classList.contains('open')));
+  el('btnClose').addEventListener('click', () => setSheet(false));
+
+  // ---- kontrol layer ----
+  function sync() {
+    LAYERS.citra.on = el('cCitra').checked;
+    LAYERS.labels.on = el('cLabels').checked;
+    LAYERS.hill.on = el('cHill').checked;
+    LAYERS.hill.opacity = el('oHill').value / 100;
+    render();
+  }
+
+  function preset(nama) {
+    if (nama === 'dunia') worldView();
+    if (nama === 'satelit') {
+      el('cCitra').checked = true;
+      el('cLabels').checked = true;
+      el('cHill').checked = false;
+    } else if (nama === 'fisik') {
+      el('cCitra').checked = true;
+      el('cLabels').checked = true;
+      el('cHill').checked = true;
+    } else if (nama === 'citra') {
+      el('cCitra').checked = true;
+      el('cLabels').checked = false;
+      el('cHill').checked = false;
+    }
+    sync();
+    setSheet(false);   // preset satu klik langsung menampilkan peta
+  }
+
+  ['cCitra', 'cLabels', 'cHill', 'oHill'].forEach(id => el(id).addEventListener('input', sync));
+  document.querySelectorAll('.presets button').forEach(b => {
+    b.addEventListener('click', () => preset(b.dataset.preset));
+  });
+
+  // ---- API untuk aplikasi induk (iframe/WebView) ----
+  function viewData() {
+    return {
+      lat: +yToLat(cwy).toFixed(6),
+      lon: +xToLon(cwx).toFixed(6),
+      zoom: +z.toFixed(3)
+    };
+  }
+
+  function post(type, data) {
+    if (window.parent === window) return;
+    try {
+      window.parent.postMessage(Object.assign({ source: MAP_SOURCE, type }, data || {}), '*');
+    } catch (err) { /* bukan iframe */ }
+  }
+
+  function applyView(p) {
+    if (!p) return;
+    if (Number.isFinite(p.lat)) cwy = latToY(clamp(p.lat, -85.0511, 85.0511));
+    if (Number.isFinite(p.lon)) cwx = lonToX(clamp(p.lon, -180, 180));
+    if (Number.isFinite(p.zoom)) z = clamp(p.zoom, 0, MAXZ);
+    render();
+    post('view', viewData());
+  }
+
+  function applyLayers(p) {
+    if (!p) return;
+    if (typeof p.citra === 'boolean') el('cCitra').checked = p.citra;
+    if (typeof p.labels === 'boolean') el('cLabels').checked = p.labels;
+    if (typeof p.relief === 'boolean') el('cHill').checked = p.relief;
+    if (Number.isFinite(p.opacity)) el('oHill').value = Math.round(clamp(p.opacity, 0, 1) * 100);
+    sync();
+  }
+
+  // Aplikasi WebView dapat memanggil objek ini langsung lewat skrip.
+  window.KEHATIWorldMap = {
+    setView: applyView,
+    getView: viewData,
+    setPreset: preset,
+    setLayers: applyLayers,
+    openPanel: open => setSheet(!!open)
+  };
+
+  // Aplikasi iframe mengirim perintah lewat postMessage.
+  window.addEventListener('message', e => {
+    const d = e.data;
+    if (!d || d.source !== MAP_SOURCE) return;
+    if (d.type === 'ping') { post('ready', viewData()); return; }
+    if (d.type !== 'command') return;
+    const p = d.payload || {};
+    if (d.command === 'setView') applyView(p);
+    else if (d.command === 'setPreset') preset(p.name);
+    else if (d.command === 'setLayers') applyLayers(p);
+    else if (d.command === 'getView') post('view', viewData());
+    else if (d.command === 'openPanel') setSheet(!!p.open);
+  });
+
+  // ---- ukuran layar ----
+  function measure() {
+    stageW = stage.clientWidth;
+    stageH = stage.clientHeight;
+    if (stageW < 40 || stageH < 40) { setTimeout(measure, 100); return; }
+    // minZ mengikuti tinggi layar: peta selalu menutup layar penuh, tidak ada
+    // pita hitam atas/bawah.
+    minZ = Math.max(0, Math.log2(stageH / TILE) + 0.01);
+    if (!siap) {
+      siap = true;
+      // Perbesaran awal harus menutup lebar layar juga. Di ponsel lanskap,
+      // tinggi saja tidak cukup: dunia akan tampil dua kali ke samping.
+      const zLebar = Math.log2(stageW / TILE) + 0.02;
+      // sedikit lebih dekat daripada tinggi penuh, supaya kutub selatan tidak
+      // memenuhi bagian bawah layar ponsel
+      z = Number.isFinite(qZ) ? clamp(qZ, 0, MAXZ) : Math.max(minZ + 0.6, zLebar);
+      cwx = Number.isFinite(qLon) ? lonToX(clamp(qLon, -180, 180)) : lonToX(110);
+      cwy = Number.isFinite(qLat) ? latToY(clamp(qLat, -85.0511, 85.0511)) : latToY(15);
+    } else {
+      z = Math.max(minZ, z);
+    }
+    render();
+  }
+  window.addEventListener('resize', measure);
+  window.addEventListener('orientationchange', () => setTimeout(measure, 200));
+
+  measure();
+  sync();
+  if (qPreset) preset(qPreset);
+  if (qs.get('panel') === '1') setSheet(true);
+  post('ready', viewData());
+</script>
+</body>
+</html>

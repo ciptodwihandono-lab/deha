@@ -163,6 +163,10 @@ body.v-obs .fab { bottom: calc(146px + env(safe-area-inset-bottom, 0px)); width:
 .mapinfo .mi-tog { float: right; margin: -4px -6px 2px 8px; width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); color: var(--fg); font-size: 16px; line-height: 1; cursor: pointer; }
 .mapinfo.min { right: auto; padding: 0; background: none; border: 0; box-shadow: none; }
 .mapinfo.min .mi-open { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); font: 600 13px/1.2 inherit; box-shadow: var(--shadow); cursor: pointer; }
+/* Peta Dunia dibuka penuh di atas aplikasi. */
+#duniaWrap { position: fixed; inset: 0; z-index: 2500; background: #0c0d0f; }
+#duniaWrap iframe { width: 100%; height: 100%; border: 0; display: block; }
+#duniaClose { position: absolute; z-index: 2; right: 10px; top: calc(10px + env(safe-area-inset-top)); min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid #3a3d44; background: rgba(12,13,15,.86); color: #e8e4d8; font: 650 14px/1 system-ui, sans-serif; cursor: pointer; }
 /* Atribusi peta: kecil dan tidak menimpa panel info (berada di luar kontainer peta yang bisa diputar). */
 #mapWrap .leaflet-control-attribution { font-size: 10px; line-height: 1.4; padding: 0 5px; max-width: calc(100vw - 110px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: rgba(255,255,255,.75); color: #333; }
 #mapWrap .leaflet-control-attribution a { color: #0b5cad; }
@@ -396,10 +400,15 @@ html.hemat * { animation: none !important; transition: none !important; }
       <button type="button" id="mRotate" aria-pressed="false" aria-label="Putar peta" title="Putar peta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/><path d="m12 8 2 5h-4z" fill="currentColor"/></svg></button>
       <button type="button" id="mLayout" aria-label="Layout peta (cetak PDF atau gambar)" title="Layout peta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v16H3zM15 4v16M15 9h6M6 16l3-5 3 5z"/></svg></button>
       <button type="button" id="mPetaku" aria-label="Peta Saya (impor GeoPDF)" title="Peta Saya"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></svg></button>
+      <button type="button" id="mDunia" aria-label="Peta Dunia" title="Peta Dunia"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 2.5 15.4 0 18M12 3c-2.5 2.6-2.5 15.4 0 18"/></svg></button>
     </div>
   </div>
   <button type="button" id="mNorth" hidden aria-label="Arah utara: ketuk untuk mengembalikan utara ke atas" title="Utara ke atas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 16 12H8z" fill="#d33"/><path d="M12 22 8 12h8z" fill="currentColor" opacity=".55"/><text x="12" y="9.6" text-anchor="middle" font-size="5.5" font-weight="700" fill="#fff" font-family="system-ui,sans-serif">U</text></svg></button>
   <div class="mapinfo" id="mapInfo"></div>
+</div>
+<div id="duniaWrap" hidden>
+  <iframe id="duniaFrame" title="Peta Dunia"></iframe>
+  <button type="button" id="duniaClose" aria-label="Tutup Peta Dunia">Tutup</button>
 </div>
 <button type="button" class="fab" id="fab" aria-label="Ambil foto dan buat titik"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
 <nav class="tabs" id="tabs">
@@ -1824,6 +1833,21 @@ function openCompass() {
 }
 $('mCompass').addEventListener('click', openCompass);
 $('mPetaku').addEventListener('click', () => go({ v: 'petasaya' }));
+/* Peta Dunia: halaman terpisah di folder yang sama, dibuka penuh di atas peta. */
+function closeDunia(viaBack) {
+  if ($('duniaWrap').hidden) return;
+  $('duniaWrap').hidden = true;
+  if (!viaBack) history.back();
+}
+$('mDunia').addEventListener('click', () => {
+  setMapMenu(false);
+  const f = $('duniaFrame');
+  if (!f.getAttribute('src')) f.setAttribute('src', 'peta-dunia.html?embed=1');
+  $('duniaWrap').hidden = false;
+  history.pushState(view, '');
+});
+$('duniaClose').addEventListener('click', () => closeDunia(false));
+window.addEventListener('popstate', () => closeDunia(true));
 function fitAll() {
   if (!MAP.m) return;
   const pts = [];
@@ -2466,7 +2490,7 @@ function obsCSV() {
 }
 /* Layout peta: luasan, jalur, catatan per kelompok, dan titik peta menjadi layer. Penyusunan dan
    ekspornya ada di layout-peta.js. `sid` kosong berarti semua survei. */
-function openLayout(sid) {
+function openLayout(sid, screen) {
   const one = sid && S.surveys[sid], list = one ? [one] : Object.values(S.surveys);
   const groups = new Map();
   const add = (id, name, color, kind, geometry, properties, extra) => {
@@ -2490,14 +2514,15 @@ function openLayout(sid) {
   layers.forEach(l => { if (l.kind === 'point' && l.label !== false) l.label = l.geojson.features.length <= 25; });
   const dates = list.map(s => s.tanggal).filter(Boolean).sort(), who = [...new Set(list.map(s => s.pengamat).filter(Boolean))].join(', ');
   const tanggal = !dates.length ? '' : dates[0] === dates[dates.length - 1] ? fmtDate(dates[0]) : `${fmtDate(dates[0])} sampai ${fmtDate(dates[dates.length - 1])}`;
-  const c = MAP.m && MAP.m.getCenter();
+  const c = MAP.m && MAP.m.getCenter(), b = screen && c && MAP.m.getBounds();
+  // Dari tombol di peta lembarnya mengikuti layar; dari halaman survei atau tab Data mengikuti data.
   LayoutPeta.open({
-    app: 'survei-kehati', layers, view: c ? { lat: c.lat, lon: c.lng, zoom: MAP.m.getZoom() } : null,
+    app: 'survei-kehati', layers, view: c ? { lat: c.lat, lon: c.lng, zoom: MAP.m.getZoom(), bounds: b ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] : null } : null,
     title: `PETA KEANEKARAGAMAN HAYATI\n${one ? surveyName(one) + (one.lokasi && one.nama ? ', ' + one.lokasi : '') : 'Semua survei'}`,
     source: `Survei KEHATI${tanggal ? ' ' + tanggal : ''}${who ? ', pengamat ' + who : ''}. Koordinat GPS/digitasi, datum WGS 84.`,
   });
 }
-$('mLayout').addEventListener('click', () => openLayout(MAP.focus || ''));
+$('mLayout').addEventListener('click', () => openLayout(MAP.focus || '', true));
 function geojson() {
   const F = [];
   for (const s of Object.values(S.surveys)) {

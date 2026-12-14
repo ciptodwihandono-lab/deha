@@ -264,10 +264,14 @@ function pasang(L, map, opsi) {
   function pesan(id) {
     const st = status[id] || {}, d = LAYERS[id];
     if (d.skala && map.getZoom() < zoomMulai(d)) return { teks: `perbesar peta untuk melihat (tampil mulai skala 1:${d.skala.toLocaleString('id-ID')})`, ringkas: 'Perbesar peta' };
-    if (st.muat) return { teks: d.lambat ? 'memuat… server ini bisa lambat (sampai 1 menit)' : 'memuat…', ringkas: st.lama ? 'Masih memuat' : '' };
+    const luas = d.svc && map.getZoom() < 7; // server Kemenhut dan BIG bisa sangat lambat menggambar wilayah seluas ini
+    if (st.muat) {
+      if (st.lama && luas) return { teks: 'memuat… pada tampilan seluas ini server bisa butuh 1–2 menit; perbesar peta agar cepat', ringkas: 'Masih memuat, perbesar peta agar cepat' };
+      return { teks: d.lambat ? 'memuat… server ini bisa lambat (sampai 1 menit)' : 'memuat…', ringkas: st.lama ? 'Masih memuat' : '' };
+    }
     if (st.galat) {
       if (!navigator.onLine) return { teks: 'tanpa internet: hanya bagian yang pernah tampil', ringkas: 'Tanpa internet', galat: true };
-      return { teks: 'server penyedia sedang gagal menggambar layer ini' + ((st.ulang || 0) < ULANG.length ? '; dicoba lagi otomatis.' : '; coba lagi nanti.'), ringkas: 'Server gagal', galat: true, ulang: true };
+      return { teks: 'server penyedia sedang gagal menggambar layer ini' + (luas ? '; perbesar peta' : '') + ((st.ulang || 0) < ULANG.length ? '; dicoba lagi otomatis.' : '; coba lagi nanti.'), ringkas: luas ? 'Server gagal, coba perbesar peta' : 'Server gagal', galat: true, ulang: true };
     }
     if (st.kosong) return { teks: 'tidak ada data di area ini; geser atau perkecil peta', ringkas: 'Tidak ada data di area ini' };
     if (d.unsur) return { teks: 'sebagian unsur baru tampil saat peta diperbesar', ringkas: '' };
@@ -470,7 +474,11 @@ function pasang(L, map, opsi) {
         if (j.error) throw new Error(j.error.message);
         const res = (j.results || []).slice(0, 3);
         bagian[id] = res.length ? res.map(r => Object.entries(r.attributes || {}).filter(([k, v]) => !BUANG.test(k) && v != null && !['', ' ', '-', 'Null', '0'].includes(String(v))).slice(0, 10).map(([k, v]) => `<div><b>${esc(NAMA[k.toLowerCase()] || k)}</b>: ${esc(v)}</div>`).join('')).join('<hr>') : '<div class="tm-st">Tidak ada data di titik ini.</div>';
-      } catch (e) { bagian[id] = '<div class="tm-st galat">Server belum menjawab (sedang lambat). Tekan "Cek data" lagi beberapa saat.</div>'; }
+      } catch (e) {
+        bagian[id] = /not supported/i.test(e.message)
+          ? `<div class="tm-st">Layanan ini hanya menyediakan gambar; data titiknya tidak dibuka oleh server.${/^Kawasan hutan/.test(d.l) && id !== 'kawasanbig' ? ' Untuk fungsi kawasan, nyalakan "Kawasan hutan (BIG, cepat)".' : ''}</div>`
+          : '<div class="tm-st galat">Server belum menjawab (sedang lambat). Tekan "Cek data" lagi beberapa saat.</div>';
+      }
       clearTimeout(t); tampil();
     }));
   }

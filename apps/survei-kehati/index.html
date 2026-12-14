@@ -168,6 +168,8 @@ body.v-obs .fab { bottom: calc(146px + env(safe-area-inset-bottom, 0px)); width:
 #duniaWrap iframe, #tigaWrap iframe { width: 100%; height: 100%; border: 0; display: block; }
 #duniaClose, #tigaClose { position: absolute; z-index: 2; right: 10px; top: calc(10px + env(safe-area-inset-top)); min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid #3a3d44; background: rgba(12,13,15,.86); color: #e8e4d8; font: 650 14px/1 system-ui, sans-serif; cursor: pointer; }
 /* Peta Dunia tidak menjawab: beri keterangan, bukan layar hitam. */
+/* Tutup Peta 3D di kiri: di kanan atas ada tombol Atur milik peta 3D. */
+#tigaClose { left: 10px; right: auto; }
 #duniaNet, #tigaNet { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; padding: 24px; background: #0c0d0f; color: #e8e4d8; text-align: center; }
 #duniaNet .card, #tigaNet .card { max-width: 330px; border: 1px solid #3a3d44; border-radius: 12px; background: #17191c; padding: 22px 20px; }
 #duniaNet b, #tigaNet b { display: block; font-size: 15px; font-weight: 650; color: #c9b98a; letter-spacing: .04em; }
@@ -1902,7 +1904,7 @@ window.addEventListener('message', (e) => {
 });
 /* ---- Peta 3D: terrain Esri + overlay analisis pandangan (bidikan, garis pandang, jarak) ----
    Halaman peta-3d.html memakai ArcGIS Maps SDK for JavaScript; titik survei dikirim dari sini. */
-let tigaTimer = 0;
+let tigaTimer = 0, tigaHidup = false;
 function tigaPoin() {
   const pts = [];
   for (const s of mapSurveys()) for (const o of Object.values(s.obs)) {
@@ -1924,7 +1926,7 @@ function tigaTunggu() {
   // Mesin 3D ±3 MB: beri waktu 25 detik sebelum keterangan "perlu internet" tampil.
   tigaTimer = setTimeout(() => { if (!$('tigaWrap').hidden) $('tigaNet').hidden = false; }, 25000);
 }
-function tigaSiap() { clearTimeout(tigaTimer); $('tigaNet').hidden = true; }
+function tigaSiap() { tigaHidup = true; clearTimeout(tigaTimer); $('tigaNet').hidden = true; }
 function closeTiga(viaBack) {
   if ($('tigaWrap').hidden) return;
   clearTimeout(tigaTimer);
@@ -1938,11 +1940,13 @@ $('m3d').addEventListener('click', () => {
   if (!f.getAttribute('src')) f.setAttribute('src', 'peta-3d.html?embed=1&r=' + Date.now());
   $('tigaWrap').hidden = false;
   history.pushState(view, '');
-  tigaTunggu();
-  if (f.getAttribute('src')) setTimeout(tigaKirim, 50);
+  // Peta 3D yang sudah hidup tidak mengirim "siap" lagi, jadi penghitung "perlu internet" tidak dijalankan.
+  if (tigaHidup) setTimeout(tigaKirim, 50); else tigaTunggu();
 });
 $('tigaClose').addEventListener('click', () => closeTiga(false));
 $('tigaRetry').addEventListener('click', () => {
+  tigaHidup = false;
+  $('tigaNet').hidden = true;
   $('tigaFrame').setAttribute('src', 'peta-3d.html?embed=1&r=' + Date.now());
   tigaTunggu();
 });

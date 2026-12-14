@@ -171,6 +171,27 @@
   if (!window.require) { clearTimeout(timer); showNet(true); return; }
 
   const CFG = { far: 2500, tilt: 85, heading: 0, fov: 90, eye: 1.7 };
+
+  /* Pengaturan alat disimpan di HP, jadi tidak kembali ke nilai awal saat halaman dibuka lagi.
+     Nilai yang rusak atau di luar batas diabaikan, lalu dipakai nilai awal. */
+  const CFGKEY = 'kehati3d:cfg';
+  const BATAS = { far: [200, 5000], tilt: [20, 130], heading: [0, 355], fov: [30, 120], eye: [0, 199.9] };
+  (function bacaCFG() {
+    let s = null;
+    try { s = JSON.parse(localStorage.getItem(CFGKEY) || 'null'); } catch (e) { s = null; }
+    if (!s || typeof s !== 'object') return;
+    Object.keys(BATAS).forEach(k => {
+      const v = Number(s[k]), b = BATAS[k];
+      if (Number.isFinite(v) && v >= b[0] && v <= b[1]) CFG[k] = v;
+    });
+  })();
+  let simpanTimer = 0;
+  function simpanCFG() {
+    clearTimeout(simpanTimer);
+    simpanTimer = setTimeout(() => {
+      try { localStorage.setItem(CFGKEY, JSON.stringify(CFG)); } catch (e) {}
+    }, 250);
+  }
   let view = null, ptsLayer = null, pts = [], mode = '', losObs = null, startPt = null;
   const analyses = [];
 
@@ -187,6 +208,8 @@
 
   function setMode(m) {
     mode = m; losObs = null; startPt = null;
+    // Selama alat aktif, ketukan hanya untuk analisis: info titik tidak ikut terbuka.
+    if (view) { view.popupEnabled = !m; if (m && view.closePopup) view.closePopup(); }
     document.querySelectorAll('#tools button[data-tool]').forEach(b => {
       b.setAttribute('aria-pressed', b.dataset.tool === m ? 'true' : 'false');
     });
@@ -209,10 +232,11 @@
     const lat = Number.isFinite(opts.lat) ? opts.lat : (Number.isFinite(qs.get('lat') * 1) && qs.get('lat') !== null ? +qs.get('lat') : 1.18);
     const lon = Number.isFinite(opts.lon) ? opts.lon : (qs.get('lon') !== null ? +qs.get('lon') : 102.32);
     const zoom = Number.isFinite(opts.zoom) ? opts.zoom : (qs.get('z') !== null ? +qs.get('z') : 15);
-    view.goTo({ center: [lon, lat], zoom: Math.max(3, Math.min(19, zoom)), tilt: 55, heading: 0 }).then(() => {
-      stat('siap · ketuk alat untuk analisis');
-      post('ready', {});
-    }).catch(() => { stat('siap'); post('ready', {}); });
+    // Tanda "siap" tidak menunggu animasi kamera: animasi berhenti saat layar tidak digambar, dan aplikasi
+    // induk keburu menampilkan "perlu internet". Bila di dalam aplikasi, posisi kamera dikirim induk.
+    stat('siap · ketuk alat untuk analisis');
+    post('ready', {});
+    if (window.parent === window) view.goTo({ center: [lon, lat], zoom: Math.max(3, Math.min(19, zoom)), tilt: 55, heading: 0 }).catch(() => {});
   }
 
   require([
@@ -280,8 +304,8 @@
         ptsLayer.add(new Graphic({
           geometry: new Point({ longitude: p.lon, latitude: p.lat }),
           symbol: {
-            type: 'simple-marker', style: 'circle', size: 8,
-            color: p.c || '#ffd23f', outline: { color: '#ffffff', width: 1 }
+            type: 'point-3d', symbolLayers: [{ type: 'icon', resource: { primitive: 'circle' }, size: 11,
+            material: { color: p.c || '#ffd23f' }, outline: { color: '#ffffff', size: 1.5 } }]
           },
           attributes: { nama: p.n || 'Titik', taksa: p.t || '' },
           popupTemplate: { title: '{nama}', content: '{taksa}' }
@@ -289,8 +313,8 @@
         if (!many && p.n) {
           ptsLayer.add(new Graphic({
             geometry: new Point({ longitude: p.lon, latitude: p.lat }),
-            symbol: { type: 'text', color: '#ffffff', haloColor: '#000000', haloSize: 1.4,
-              font: { size: 10, weight: 'bold' }, text: p.n, yoffset: -12 }
+            symbol: { type: 'point-3d', symbolLayers: [{ type: 'text', material: { color: '#ffffff' }, halo: { color: '#000000', size: 1.4 }, font: { weight: 'bold' }, size: 10, text: p.n }],
+              verticalOffset: { screenLength: 22, maxWorldLength: 400, minWorldLength: 4 }, callout: { type: 'line', size: 1, color: '#ffffff' } }
           }));
         }
       });
@@ -361,7 +385,7 @@
         size: [view.width, view.height], ready: view.ready,
         camera: view.camera.position && [view.camera.position.longitude, view.camera.position.latitude, view.camera.position.z],
         layers: view.map.layers.map(l => l.title + '|' + (l.url || '')) }),
-      setView: v => { if (v && Number.isFinite(v.lat) && Number.isFinite(v.lon)) view.goTo({ center: [v.lon, v.lat], zoom: v.zoom || 15, tilt: 55 }); },
+      setView: v => { if (v && Number.isFinite(v.lat) && Number.isFinite(v.lon)) view.goTo({ center: [v.lon, v.lat], zoom: v.zoom || 15, tilt: 55 }, { animate: false }).catch(() => {}); },
       tool: setMode,
       clear: clearAll
     };
@@ -378,8 +402,11 @@
     function syncRange(id, key, fmt) {
       const r = el(id);
       const upd = () => { CFG[key] = +r.value; el('v' + id.slice(1)).innerHTML = fmt(+r.value); };
-      r.addEventListener('input', upd); upd();
+      r.value = CFG[key];              // nilai tersimpan dipakai lebih dulu
+      r.addEventListener('input', () => { upd(); simpanCFG(); });
+      upd();
     }
+    el('rEye').value = String(CFG.eye).replace('.', ',');
     syncRange('rFar', 'far', v => (v / 1000).toFixed(1).replace('.', ',') + ' km');
     syncRange('rTilt', 'tilt', v => v + '&deg;');
     syncRange('rHead', 'heading', v => v + '&deg;');
@@ -388,6 +415,7 @@
       const v = parseFloat(el('rEye').value.replace(',', '.'));
       CFG.eye = Number.isFinite(v) && v >= 0 && v < 200 ? v : 1.7;
       el('rEye').value = String(CFG.eye).replace('.', ',');
+      simpanCFG();
     });
 
     const sheet = el('sheet');

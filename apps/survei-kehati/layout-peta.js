@@ -48,7 +48,9 @@ const OVERLAYS = {
 };
 const INSETS = { kabupaten: [800000, 'Sekitar kabupaten'], provinsi: [3000000, 'Sekitar provinsi'], pulau: [10000000, 'Pulau'], indonesia: [45000000, 'Indonesia'] };
 const ELEMENTS = { title: 'Judul', legend: 'Legenda', scale: 'Arah utara & skala', inset: 'Peta inset', source: 'Sumber', logo: 'Logo', note: 'Teks bebas', analisis: 'Kotak analisis' };
-const PALETTE = ['#e6412f', '#1f78d1', '#f2a007', '#8e44ad', '#16a085', '#d81b60', '#795548', '#00acc1'];
+/* Kotak analisis hanya ada bila aplikasi pemanggil mengirim data analisis. */
+const adaKotak = id => id !== 'analisis' || !!(O && O.analysis && O.analysis.length);
+const PALETTE =['#e6412f', '#1f78d1', '#f2a007', '#8e44ad', '#16a085', '#d81b60', '#795548', '#00acc1'];
 
 /* ---------- koordinat ---------- */
 const lon2X = lon => R * lon * D2R;
@@ -718,7 +720,7 @@ function panelHTML() {
   <details><summary>Logo</summary>
     <div class="lp-row"><button type="button" data-a="logo">+ Tambah logo</button><button type="button" data-a="nologo">Hapus semua logo</button></div>
   </details>
-  <details><summary>Isi lembar</summary>${Object.entries(ELEMENTS).map(([id, l]) => `<label class="lp-check"><input type="checkbox" data-el="${id}"${CFG.off[id] ? '' : ' checked'}>${l}</label>`).join('')}
+  <details><summary>Isi lembar</summary>${Object.entries(ELEMENTS).filter(([id]) => adaKotak(id)).map(([id, l]) =>`<label class="lp-check"><input type="checkbox" data-el="${id}"${CFG.off[id] ? '' : ' checked'}>${l}</label>`).join('')}
     <div class="lp-row"><button type="button" data-a="reset">Kembalikan posisi kotak</button></div>
   </details>
   <details open><summary>Unduh</summary>
@@ -783,7 +785,7 @@ function pointer(c) {
     const [x, y] = mm(e), pg = page(), tol = 12 / ppmView;
     const inside = b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
     if (sel && !CFG.off[sel]) { const b = pg.boxes[sel]; if (Math.hypot(x - b.x - b.w, y - b.y - b.h) < tol) { drag = { type: 'size', id: sel, b: { ...b }, x, y }; return; } }
-    const id = Object.keys(ELEMENTS).reverse().find(i => !CFG.off[i] && inside(pg.boxes[i]));
+    const id = Object.keys(ELEMENTS).reverse().find(i => !CFG.off[i] && adaKotak(i) && inside(pg.boxes[i]));
     sel = id || null;
     drag = id ? { type: 'box', id, b: { ...pg.boxes[id] }, x, y } : inside(pg.map) ? panFrom(x, y) : null;
     if (drag && drag.id) drag.saved = (CFG.boxes[pg.key] || {})[drag.id];
@@ -932,8 +934,17 @@ function open(options) {
   if (ui) return;
   O = options; K = 'layout-peta:' + (O.app || 'umum'); CFG = load(); sel = null;
   try { logos = JSON.parse(localStorage.getItem(K + ':logo') || '[]'); } catch (e) { logos = []; }
-  // Judul dan sumber yang tidak diubah pengguna mengikuti data aplikasi saat ini.
-  if (CFG.forTitle !== O.title) { CFG.title = ''; CFG.source = ''; CFG.forTitle = O.title; }
+  // Judul dan sumber yang tidak diubah pengguna mengikuti data aplikasi saat ini. Hasil edit disimpan
+  // per judul peta, jadi tidak hilang saat pindah survei atau proyek lalu kembali.
+  if (CFG.forTitle !== O.title) {
+    const simpan = CFG.perJudul || (CFG.perJudul = {});
+    if (CFG.forTitle) {
+      if (CFG.title || CFG.source) simpan[CFG.forTitle] = { title: CFG.title, source: CFG.source };
+      else delete simpan[CFG.forTitle];
+    }
+    const s = simpan[O.title] || {};
+    CFG.title = s.title || ''; CFG.source = s.source || ''; CFG.forTitle = O.title;
+  }
   if (!document.getElementById('lpStyle')) { const s = document.createElement('style'); s.id = 'lpStyle'; s.textContent = CSS; document.head.appendChild(s); }
   ui = document.createElement('div'); ui.className = 'lp'; ui.setAttribute('role', 'dialog'); ui.setAttribute('aria-label', 'Layout peta');
   ui.innerHTML = `<div class="lp-side"><div class="lp-head"><b>Layout Peta</b><button type="button" data-a="close">Tutup</button></div><div class="lp-scroll">${panelHTML()}</div></div><div class="lp-stage"><canvas aria-label="Pratinjau lembar peta"></canvas><div class="lp-msg" role="status" hidden></div></div>`;

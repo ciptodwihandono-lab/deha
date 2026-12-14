@@ -458,6 +458,7 @@ html.hemat * { animation: none !important; transition: none !important; }
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/navtools.js"></script>
 <script src="layer-katalog.js"></script>
+<script src="layer-pembaruan.js"></script>
 <script src="layer-tematik.js"></script>
 <script src="layout-peta.js"></script>
 <script>
@@ -2635,7 +2636,9 @@ function openLayout(sid, screen) {
   LayoutPeta.open({
     app: 'survei-kehati', over: MAP.tema ? MAP.tema.aktif() : null, layers, analysis, view: c ? { lat: c.lat, lon: c.lng, zoom: MAP.m.getZoom(), bounds: b ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] : null } : null,
     title: `PETA KEANEKARAGAMAN HAYATI\n${one ? surveyName(one) + (one.lokasi && one.nama ? ', ' + one.lokasi : '') : 'Semua survei'}`,
-    source: `Survei KEHATI${tanggal ? ' ' + tanggal : ''}${who ? ', pengamat ' + who : ''}. Koordinat GPS/digitasi, datum WGS 84.`,
+    // Kalimat survei hanya bila sudah ada catatan, jalur, atau luasan; survei yang masih kosong tidak dihitung.
+    source: list.some(s => Object.keys(s.obs).length || (s.track || []).length > 1 || (s.area.coords || []).length >= 3)
+      ? `Survei KEHATI${tanggal ? ' ' + tanggal : ''}${who ? ', pengamat ' + who : ''}. Koordinat GPS/digitasi, datum WGS 84.` : '',
   });
 }
 $('mTema').addEventListener('click', ev => { ev.stopPropagation(); if (MAP.tema) MAP.tema.buka(); else toast('Layer tematik belum termuat. Buka aplikasi sekali saat ada sinyal.'); });

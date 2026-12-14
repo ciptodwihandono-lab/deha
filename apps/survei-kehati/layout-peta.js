@@ -724,7 +724,7 @@ function panelHTML() {
     <div class="lp-row"><button type="button" data-a="addserver">Tambah server</button></div>
   </details>
   <details open><summary>Sumber &amp; kredit</summary>
-    <label>Sumber data (bisa diedit; ketuk kotak Sumber di pratinjau untuk mengubah)</label><textarea rows="3" data-c="source">${esc(CFG.source || O.source)}</textarea>
+    <label>Sumber data (bisa diedit; ketuk kotak Sumber di pratinjau untuk mengubah)</label><textarea rows="3" data-c="source" placeholder="Kosong karena belum ada data survei. Tulis bila perlu.">${esc(CFG.source || O.source)}</textarea>
     <label>Kredit peta (kosong = kredit peta dasar otomatis)</label><textarea rows="2" data-c="credit" placeholder="${esc(BASEMAPS[CFG.basemap].attr)}&#10;contoh: Survei lapangan 2026 (Tim KEHATI)">${esc(CFG.credit == null ? '' : CFG.credit)}</textarea>
     <div class="lp-row"><button type="button" data-a="creditauto">Pakai kredit otomatis</button></div>
   </details>
@@ -879,10 +879,11 @@ function editSource() {
   const [a, b] = d.querySelectorAll('textarea');
   a.focus();
   d.querySelector('[data-ok]').addEventListener('click', () => {
-    CFG.source = a.value;
+    // Disimpan tanpa diubah = tetap mengikuti data, tidak dibekukan.
+    CFG.source = a.value === (O.source || '') ? '' : a.value;
     CFG.credit = b.value.trim() ? b.value : null;
     const t = ui.querySelector('textarea[data-c="source"]'), c = ui.querySelector('textarea[data-c="credit"]');
-    if (t) t.value = CFG.source;
+    if (t) t.value = CFG.source || O.source || '';
     if (c) c.value = CFG.credit == null ? '' : CFG.credit;
     persist(); redraw(); d.remove();
   });
@@ -966,6 +967,8 @@ function open(options) {
     const s = simpan[O.title] || {};
     CFG.title = s.title || ''; CFG.source = s.source || ''; CFG.forTitle = O.title;
   }
+  // Kalimat otomatis lama yang ikut tersimpan padahal belum ada data survei dibuang.
+  if (!O.source && /^Survei (lapangan|KEHATI)[^\n]*Koordinat GPS\/digitasi, datum WGS 84\.$/.test(CFG.source)) CFG.source = '';
   // Layer tematik yang menyala di peta aplikasi ikut ke lembar.
   if (O.over) { Object.keys(OVERLAYS).forEach(id => { delete CFG.over[id]; }); Object.assign(CFG.over, O.over); }
   if (!document.getElementById('lpStyle')) { const s = document.createElement('style'); s.id = 'lpStyle'; s.textContent = CSS; document.head.appendChild(s); }

@@ -1,6 +1,7 @@
 /* Layer tematik (Kementerian Kehutanan, BIG Satu Peta, dan sumber global) untuk Peta Survei dan
    Survei KEHATI (file yang sama di kedua aplikasi). Gambarnya diambil langsung dari server penyedia
-   saat ditampilkan; bagian yang pernah tampil disimpan service worker untuk dipakai tanpa sinyal. */
+   saat ditampilkan; bagian yang pernah tampil disimpan service worker untuk dipakai tanpa sinyal.
+   Daftar layer diperiksa ulang ke server tiap hari (layer-pembaruan.js). */
 (function () {
 'use strict';
 
@@ -18,6 +19,14 @@ const arc = (svc, sub, ekstra) => (z, x, y, px = 256) => `${svc}/export?bbox=${b
 const wms = (u, layer, ekstra) => (z, x, y, px = 256) => `${u}${u.includes('?') ? '&' : '?'}service=WMS&request=GetMap&version=1.1.1&layers=${layer}&styles=&srs=EPSG:3857&bbox=${bbox(z, x, y)}&width=${px}&height=${px}&format=image/png&transparent=true${ekstra ? ekstra() : ''}`;
 // Data yang berubah harian ditandai: service worker mengambil yang baru dulu, simpanan hanya saat tanpa sinyal.
 const harian = () => '&segar=1';
+
+const SIMPAN_KATALOG = 'layer-katalog-pembaruan';
+const JEDA_PERIKSA = 864e5;
+const BAWAAN = window.KATALOG_LAYER || [];
+const WAKTU_BAWAAN = Date.parse(window.KATALOG_TANGGAL) || 0;
+let simpanan = null; // hasil pemeriksaan terakhir, dipakai bila lebih baru daripada bawaan aplikasi
+try { const s = JSON.parse(localStorage.getItem(SIMPAN_KATALOG)); if (s && s.grup && s.disusun > WAKTU_BAWAAN) simpanan = s; } catch (e) {}
+let tahunS2 = simpanan && simpanan.tahunS2 || 2025;
 
 /* Tile Global Forest Watch berisi data mentah, diterjemahkan menjadi warna transparan sebelum digambar. */
 const decodeLoss = (d, z) => {
@@ -61,9 +70,9 @@ const LAYERS = {
   /* ---------- tutupan lahan ---------- */
   pl2025: kh('lahan', 'Penutupan lahan 2025 (Kemenhut)', 'Citra 2025, 1:50.000', 'PL_AR_250K', 'penutupan lahan 2025', '#9ccc65'),
   s2: {
-    g: 'lahan', l: 'Tutupan lahan Sentinel-2 (10 m)', ket: 'Tahun 2025, global', max: 17, color: '#ef9a9a', ubin: 512,
-    svc: S2, legendaSvc: S2, attr: 'Land cover 2025: Impact Observatory, Microsoft, Esri (CC BY 4.0)',
-    url: (z, x, y, px = 256) => `${S2}/exportImage?bbox=${bbox(z, x, y)}&bboxSR=3857&imageSR=3857&size=${px},${px}&format=png32&f=image&time=${Date.UTC(2025, 0, 1)},${Date.UTC(2025, 11, 31)}`,
+    g: 'lahan', l: 'Tutupan lahan Sentinel-2 (10 m)', ket: `Tahun ${tahunS2}, global`, max: 17, color: '#ef9a9a', ubin: 512,
+    svc: S2, legendaSvc: S2, attr: `Land cover ${tahunS2}: Impact Observatory, Microsoft, Esri (CC BY 4.0)`,
+    url: (z, x, y, px = 256) => `${S2}/exportImage?bbox=${bbox(z, x, y)}&bboxSR=3857&imageSR=3857&size=${px},${px}&format=png32&f=image&time=${Date.UTC(tahunS2, 0, 1)},${Date.UTC(tahunS2, 11, 31)}`,
   },
   deforestasi: kh('lahan', 'Deforestasi 2024–2025', 'Hutan menjadi bukan hutan', 'DEFORESTASI_2024_2025_AR_50K', 'deforestasi 2024-2025', '#d50000'),
   reforestasi: kh('lahan', 'Reforestasi 2024–2025', 'Bukan hutan menjadi hutan', 'REFORESTASI_2024_2025_AR_50K', 'reforestasi 2024-2025', '#00897b'),
@@ -73,7 +82,7 @@ const LAYERS = {
 
   /* ---------- api ---------- */
   karhutla2025: kh('api', 'Bekas kebakaran hutan & lahan 2025', 'Tahun 2025', 'Areal_Kebakaran_Hutan_dan_Lahan_2025', 'areal karhutla 2025', '#e64a19'),
-  karhutlakini: kh('api', 'Bekas kebakaran periode berjalan', '2026, diperbarui berkala', 'Areal_Kebakaran_Hutan_dan_Lahan_Periode_Berjalan', 'areal karhutla periode berjalan', '#ff6d00', { url: arc(KEMENHUT + 'Areal_Kebakaran_Hutan_dan_Lahan_Periode_Berjalan/MapServer', 0, harian) }),
+  karhutlakini: kh('api', 'Bekas kebakaran periode berjalan', '2026, diperbarui berkala', 'Areal_Kebakaran_Hutan_dan_Lahan_Periode_Berjalan', 'areal karhutla periode berjalan', '#ff6d00', { url: arc(KEMENHUT + 'Areal_Kebakaran_Hutan_dan_Lahan_Periode_Berjalan/MapServer', 0, harian), segar: true }),
   hotspot: kh('api', 'Titik panas di kawasan hutan', 'Januari–Juni 2026', 'SEBARAN_HOTSPOT_KAWASAN_HUTAN_BULANAN', 'sebaran hotspot Jan-Jun 2026', '#f4511e'),
   viirs: { g: 'api', l: 'Titik panas terbaru (satelit VIIRS)', ket: 'Harian, NASA', max: 17, color: '#ff1744', attr: 'Thermal anomalies VIIRS NOAA-20: NASA GIBS', url: wms('https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi', 'VIIRS_NOAA20_Thermal_Anomalies_375m_All', harian) },
   rawanapi: kh('api', 'Kerawanan kebakaran', 'Peta interaktif 2026', 'RAWAN_KARHUTLA_AR_250K', 'rawan karhutla', '#ffb300'),
@@ -104,16 +113,51 @@ const BASIS = { k: KEMENHUT, b: BIG, r: 'https://geoservices.big.go.id/rbi/rest/
 const ASAL = { k: 'Kementerian Kehutanan RI', b: 'BIG Satu Peta', r: 'Rupabumi Indonesia, BIG' };
 const WARNA = { k: '#6a1b9a', b: '#1565c0', r: '#6d4c41' };
 const KATALOG = {};
-(window.KATALOG_LAYER || []).forEach(g => g.item.forEach(([nama, svc, sub, skala]) => {
-  const id = `${g.s}.${svc.replace('/MapServer', '').replace(/\W+/g, '_')}.${String(sub).replace(/,/g, '_')}`;
-  KATALOG[id] = { s: g.s, grup: g.n, nama, svc: BASIS[g.s] + svc, sub, skala };
-}));
-const TOTAL = Object.keys(LAYERS).length + Object.keys(KATALOG).length;
+let grupKatalog = BAWAAN;
+const idKatalog = (s, svc, sub) => `${s}.${svc.replace('/MapServer', '').replace(/\W+/g, '_')}.${String(sub).replace(/,/g, '_')}`;
+const alamat = (s, svc) => new URL(svc, BASIS[s]).href;
+// Nama data di server ikut di alamat gambar, supaya data baru tidak tertutup simpanan lama.
+const tandaData = (data, segar) => () => (data ? '&data=' + encodeURIComponent(data) : '') + (segar ? harian() : '');
+
+/* Layer pilihan mengikuti daftar terbaru: data Kemenhut yang berganti, dan nomor layer BIG yang bergeser. */
+const ASLI = {};
+Object.entries(LAYERS).forEach(([id, d]) => { ASLI[id] = { svc: d.svc, sub: d.sub, url: d.url, ket: d.ket, attr: d.attr }; });
+function sesuaikanPilihan() {
+  const semua = daftarGrup => daftarGrup.flatMap(g => g.s === 'r' ? [] : g.item.map(x => ({ s: g.s, nama: x[0], svc: alamat(g.s, x[1]), sub: x[2], data: x[4] })));
+  const lama = semua(BAWAAN), baru = semua(grupKatalog);
+  const layanan = u => u.split('/').slice(-2)[0];
+  Object.entries(ASLI).forEach(([id, a]) => {
+    const d = LAYERS[id];
+    const l = a.svc && lama.find(x => x.svc === a.svc && x.sub === a.sub);
+    if (!l) return;
+    const n = l.s === 'k'
+      ? baru.find(x => x.s === 'k' && layanan(x.svc) === layanan(a.svc) && x.sub === a.sub)
+      : baru.find(x => x.svc === a.svc && x.nama === l.nama);
+    const berganti = n && (n.svc !== a.svc || n.sub !== a.sub || n.data !== l.data);
+    Object.assign(d, a);
+    if (!berganti) return;
+    d.svc = n.svc; d.sub = n.sub; d.url = arc(n.svc, n.sub, tandaData(n.data, d.segar));
+    if (l.s === 'k') {
+      d.ket = 'Diperbarui: data ' + (window.PembaruanLayer && window.PembaruanLayer.tanggal(n.data) || 'terbaru');
+      d.attr = 'Kementerian Kehutanan RI: ' + n.data;
+    }
+  });
+}
+function pakaiKatalog(grup) {
+  grupKatalog = grup;
+  Object.keys(KATALOG).forEach(id => delete KATALOG[id]);
+  grup.forEach(g => g.item.forEach(([nama, svc, sub, skala, data]) => {
+    KATALOG[idKatalog(g.s, svc, sub)] = { s: g.s, grup: g.n, nama, svc: alamat(g.s, svc), sub, skala, data };
+  }));
+  sesuaikanPilihan();
+}
+pakaiKatalog(simpanan ? simpanan.grup : BAWAAN);
+const jumlahLayer = () => Object.keys(LAYERS).filter(id => LAYERS[id].g !== 'katalog').length + Object.keys(KATALOG).length;
 // Layer dari daftar lengkap baru dimasukkan ke LAYERS saat dinyalakan, supaya panel Layout Peta tidak penuh.
 function daftarkan(id) {
   const k = KATALOG[id];
   if (!k || LAYERS[id]) return;
-  LAYERS[id] = { g: 'katalog', l: k.nama, ket: k.grup, svc: k.svc, sub: k.sub, url: arc(k.svc, k.sub), ubin: 512, max: 19, color: WARNA[k.s], attr: ASAL[k.s], lambat: k.s === 'k', skala: k.skala, unsur: k.s === 'r' };
+  LAYERS[id] = { g: 'katalog', l: k.nama, ket: k.grup, svc: k.svc, sub: k.sub, url: arc(k.svc, k.sub, tandaData(k.data)), ubin: 512, max: 19, color: WARNA[k.s], attr: ASAL[k.s], lambat: k.s === 'k', skala: k.skala, unsur: k.s === 'r' };
   if (k.s !== 'r') LAYERS[id].muatLegenda = () => legenda(id);
 }
 
@@ -188,6 +232,8 @@ const CSS = `
 .tm details.tm-grup { border-top: 1px solid var(--line, #d5ddd8); }
 .tm details.tm-grup > summary { cursor: pointer; padding: 11px 0; font-weight: 600; }
 .tm details.tm-grup .tm-baris { padding-left: 8px; }
+.tm-baru { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.tm-baru span { flex: 1; }
 .tm-kls img { width: 16px; height: 16px; flex: none; object-fit: contain; background: #fff; border-radius: 2px; }`;
 
 // Kolom teknis disembunyikan; singkatan kolom yang sering muncul diberi nama yang terbaca.
@@ -231,6 +277,71 @@ function pasang(L, map, opsi) {
 
   let kata = '';
   const terbuka = new Set();
+
+  /* ---------- periksa pembaruan daftar layer ---------- */
+  let memeriksa = false, kabar = '';
+  const jadwal = () => (simpanan ? simpanan.lagi : WAKTU_BAWAAN + JEDA_PERIKSA);
+  const ambil = async u => {
+    const c = new AbortController(), t = setTimeout(() => c.abort(), 120000);
+    try { return await (await fetch(u, { signal: c.signal, cache: 'no-store' })).json(); } finally { clearTimeout(t); }
+  };
+  function barisPembaruan() {
+    const t = simpanan ? simpanan.disusun : WAKTU_BAWAAN;
+    return `<div class="tm-baru"><span class="tm-st">${esc(kabar || `Daftar layer per ${new Date(t).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}. Diperiksa otomatis tiap hari.`)}</span><button type="button" data-a="periksa"${memeriksa ? ' disabled' : ''}>Periksa pembaruan</button></div>`;
+  }
+  // Hanya bagian ini dan daftarnya yang digambar ulang, supaya kotak cari tidak kehilangan fokus.
+  function segarkanPanel() {
+    const p = el.querySelector('[data-perbarui]'), dft = el.querySelector('[data-daftar]'), c = el.querySelector('[data-cari]');
+    if (el.hidden || !p) return;
+    p.innerHTML = barisPembaruan(); dft.innerHTML = daftar(); c.placeholder = `Cari di ${jumlahLayer()} layer: jalan, sawit, banjir…`;
+    Object.keys(aktif).forEach(tulisStatus);
+  }
+  function terapkan(grup) {
+    const dulu = {}; Object.keys(aktif).forEach(id => { if (LAYERS[id]) dulu[id] = LAYERS[id].url(0, 0, 0); });
+    pakaiKatalog(grup);
+    Object.keys(LAYERS).forEach(id => { if (LAYERS[id].g === 'katalog') delete LAYERS[id]; });
+    Object.keys(aktif).forEach(id => {
+      daftarkan(id);
+      if (!LAYERS[id]) { matikan(id); delete aktif[id]; return; }
+      if (LAYERS[id].url(0, 0, 0) !== dulu[id]) { matikan(id); delete LAYERS[id].legenda; nyalakan(id); }
+    });
+    simpan();
+  }
+  async function periksa() {
+    const P = window.PembaruanLayer;
+    if (memeriksa || !P) return;
+    if (!navigator.onLine) { kabar = 'Perlu internet untuk memeriksa pembaruan.'; segarkanPanel(); return; }
+    memeriksa = true; kabar = 'Memeriksa server… kadang lebih dari 1 menit; aplikasi tetap bisa dipakai.'; segarkanPanel();
+    try {
+      const h = await P.susun(grupKatalog, ambil);
+      if (h.gagal.length >= 3) kabar = 'Server belum menjawab; daftar lama dipakai. Coba lagi nanti.';
+      else {
+        const b = P.banding(grupKatalog, h.grup), ada = b.baru.length + b.berubah.length + b.hilang.length;
+        const sebelum = simpanan || {}, s2Baru = h.tahunS2 > tahunS2;
+        if (s2Baru) {
+          tahunS2 = h.tahunS2;
+          ASLI.s2.ket = `Tahun ${tahunS2}, global`; ASLI.s2.attr = `Land cover ${tahunS2}: Impact Observatory, Microsoft, Esri (CC BY 4.0)`;
+        }
+        simpanan = {
+          disusun: Date.now(), lagi: Date.now() + (h.gagal.length ? 36e5 : JEDA_PERIKSA), grup: h.grup, tahunS2,
+          baru: ada ? b.baru : sebelum.baru || [], berubah: ada ? b.berubah : sebelum.berubah || [],
+        };
+        try { localStorage.setItem(SIMPAN_KATALOG, JSON.stringify(simpanan)); } catch (e) {}
+        terapkan(h.grup);
+        kabar = (ada || s2Baru ? `Daftar diperbarui: ${b.baru.length} layer baru, ${b.berubah.length} berganti, ${b.hilang.length} dihapus${s2Baru ? `, Sentinel-2 ${tahunS2}` : ''}.` : 'Sudah yang terbaru.') +
+          (h.gagal.length ? ` Belum menjawab: ${h.gagal.join(', ')}.` : '');
+      }
+    } catch (e) { kabar = 'Pemeriksaan gagal; daftar lama dipakai.'; }
+    memeriksa = false; segarkanPanel();
+  }
+  const periksaBilaWaktunya = () => { if (navigator.onLine && Date.now() > jadwal()) periksa(); };
+  // Layer yang baru atau berganti pada pembaruan terakhir ditampilkan selama 30 hari.
+  function kabarBaru() {
+    if (!simpanan || Date.now() - simpanan.disusun > 30 * 864e5) return '';
+    const ids = [...(simpanan.baru || []), ...(simpanan.berubah || [])].map(k => idKatalog(...k.split('|'))).filter(id => KATALOG[id] && !aktif[id]);
+    if (!ids.length) return '';
+    return `<h3>Baru atau diperbarui (${ids.length})</h3>` + ids.slice(0, 30).map(id => barisKatalog(id, true)).join('');
+  }
   function artiWarna(d) {
     if (d.kelas && d.kelas.length) return `<details><summary>Arti warna (${d.kelas.length})</summary>${d.kelas.map(([c, n]) => `<div class="tm-kls"><i style="background:${c}"></i>${esc(n)}</div>`).join('')}</details>`;
     if (d.legenda && d.legenda.length) return `<details><summary>Arti warna (${d.legenda.length + d.legendaLebih})</summary>${d.legenda.map(([img, n]) => `<div class="tm-kls"><img src="${img.src}" alt="">${esc(n)}</div>`).join('')}${d.legendaLebih ? `<div class="tm-kls">+${d.legendaLebih} kelas lain</div>` : ''}</details>`;
@@ -242,7 +353,7 @@ function pasang(L, map, opsi) {
   }
   // Baris ringkas untuk daftar lengkap; pengatur layer yang aktif ada di bagian atas panel.
   const barisKatalog = (id, denganGrup) => `<div class="tm-baris"><label><input type="checkbox" data-id="${id}"${aktif[id] ? ' checked' : ''}><span class="n">${esc(KATALOG[id].nama)}${denganGrup ? `<small>${esc(KATALOG[id].grup)}</small>` : ''}</span></label></div>`;
-  const semuaGrup = () => (window.KATALOG_LAYER || []).map(g => [g.n, Object.keys(KATALOG).filter(id => KATALOG[id].grup === g.n)]);
+  const semuaGrup = () => grupKatalog.map(g => [g.n, Object.keys(KATALOG).filter(id => KATALOG[id].grup === g.n)]);
   function daftar() {
     const cari = kata.toLowerCase().split(/\s+/).filter(Boolean);
     if (cari.length) {
@@ -254,7 +365,7 @@ function pasang(L, map, opsi) {
         (pokok.length + lain.length ? '' : '<p class="tm-st">Tidak ada yang cocok. Coba kata lain, misalnya jalan, sungai, sawit, banjir.</p>');
     }
     const aktifLain = Object.keys(aktif).filter(id => LAYERS[id] && LAYERS[id].g === 'katalog');
-    return (aktifLain.length ? '<h3>Aktif dari daftar lengkap</h3>' + aktifLain.map(baris).join('') : '') +
+    return (aktifLain.length ? '<h3>Aktif dari daftar lengkap</h3>' + aktifLain.map(baris).join('') : '') + kabarBaru() +
       Object.entries(GRUP).map(([g, judul]) => `<h3>${esc(judul)}</h3>` + Object.keys(LAYERS).filter(id => LAYERS[id].g === g).map(baris).join('')).join('') +
       (Object.keys(KATALOG).length ? `<h3>Daftar lengkap (${Object.keys(KATALOG).length} layer)</h3>` + semuaGrup().map(([n, ids]) => `<details class="tm-grup" data-grup="${esc(n)}"${terbuka.has(n) ? ' open' : ''}><summary>${esc(n)} (${ids.length})</summary><div>${terbuka.has(n) ? ids.map(id => barisKatalog(id)).join('') : ''}</div></details>`).join('') : '');
   }
@@ -262,7 +373,7 @@ function pasang(L, map, opsi) {
     const y = isi.scrollTop;
     const n = Object.keys(aktif).length;
     isi.innerHTML = `<div class="tm-aksi"><button type="button" data-a="cek"${n ? '' : ' disabled'}>Cek data di tengah peta</button><button type="button" data-a="mati"${n ? '' : ' disabled'}>Matikan semua</button></div>${hasil}` +
-      `<input type="search" data-cari placeholder="Cari di ${TOTAL} layer: jalan, sawit, banjir…" value="${esc(kata)}" aria-label="Cari layer"><div data-daftar>${daftar()}</div>` +
+      `<input type="search" data-cari placeholder="Cari di ${jumlahLayer()} layer: jalan, sawit, banjir…" value="${esc(kata)}" aria-label="Cari layer"><div data-perbarui>${barisPembaruan()}</div><div data-daftar>${daftar()}</div>` +
       '<p class="tm-st">Butuh internet. Sumber data tertulis di tiap layer; periksa kembali ke instansinya sebelum dipakai untuk keputusan resmi.</p>';
     Object.keys(aktif).forEach(tulisStatus);
     isi.scrollTop = y;
@@ -320,11 +431,15 @@ function pasang(L, map, opsi) {
     if (b.dataset.a === 'tutup') tutup();
     else if (b.dataset.a === 'mati') { Object.keys(aktif).forEach(matikan); aktif = {}; hasil = ''; hapusPenanda(); simpan(); susun(); }
     else if (b.dataset.a === 'cek') cek();
+    else if (b.dataset.a === 'periksa') periksa();
   });
   function tutup() { el.hidden = true; hasil = ''; hapusPenanda(); }
   Object.keys(aktif).forEach(id => { daftarkan(id); if (LAYERS[id]) nyalakan(id); else delete aktif[id]; });
 
-  return { buka() { el.hidden = false; susun(); }, tutup, aktif: () => Object.assign({}, aktif) };
+  // Saat aplikasi dibuka, hanya pemakai layer yang memeriksa; lainnya saat panel dibuka.
+  if (Object.keys(aktif).length) setTimeout(periksaBilaWaktunya, 8000);
+
+  return { buka() { el.hidden = false; susun(); periksaBilaWaktunya(); }, tutup, aktif: () => Object.assign({}, aktif), periksa };
 }
 
 window.LayerTematik = { LAYERS, GRUP, pasang };

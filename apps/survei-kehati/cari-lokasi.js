@@ -106,8 +106,9 @@ function tampil() {
   else {
     milikSendiri(ql).forEach(tambah);
     const sudah = online.q === q;
-    if (sudah && big.q === q && big.k) {
-      const k = big.k;
+    const lokal = q.length >= 3 && window.CariBIG ? CariBIG.lokal(q, MAP.m.getCenter()) : null;
+    const k = lokal || (sudah && big.q === q ? big.k : null);
+    if (k) {
       const bagian = (judul, b, grp) => {
         b.hasil.forEach(h => tambah({ ...h, grp }));
         if (b.sibuk) html += `<div class="ket">${judul}: mencari di server BIG…</div>`;
@@ -115,18 +116,21 @@ function tampil() {
         if (b.lebih) html += `<div class="ket">Masih ada ${b.lebih} desa bernama mirip. Tambahkan nama kecamatan atau kabupaten, mis. “${esc(q)}, sleman”.</div>`;
       };
       if (k.desa.mirip) html += '<div class="ket">Nama itu tidak tercatat sebagai desa. Di bawah ini desa dengan nama mirip. Tandai lokasinya dengan Buat titik dan beri nama, supaya bisa dicari lagi.</div>';
-      bagian('Desa/kelurahan', k.desa, k.desa.mirip ? 'Desa bernama mirip (BIG)' : 'Desa dan kelurahan (BIG)');
-      bagian('Dusun dan kampung', k.rupa, 'Dusun, kampung, nama rupabumi (BIG)');
+      bagian('Desa/kelurahan', k.desa, k.desa.mirip ? 'Desa bernama mirip' : 'Desa dan kelurahan');
+      bagian('Dusun dan kampung', k.rupa, 'Dusun, kampung, pantai, gunung, sungai');
     }
     if (sudah && online.hasil) online.hasil.forEach(tambah);
-    const bigSelesai = sudah && big.k && !big.k.desa.sibuk && !big.k.rupa.sibuk;
+    const unduhan = window.NamaLokal ? NamaLokal.ket() : '';
+    if (unduhan) html += `<div class="ket">${unduhan}</div>`;
+    const selesai = k && !k.desa.sibuk && !k.rupa.sibuk && (lokal || !online.sibuk);
     if (sudah && online.sibuk) html += '<div class="ket">OpenStreetMap: mencari…</div>';
-    if (bigSelesai && !online.sibuk && !hits.length) html += '<div class="ket">Tidak ditemukan. Coba ejaan lain, atau tambahkan nama kabupaten setelah koma.</div>';
-    if (sudah && !online.sibuk && big.k && (big.k.desa.galat || big.k.rupa.galat || !online.hasil)) html += '<button type="button" data-online="1">Cari lagi</button>';
-    if (!navigator.onLine) html += '<div class="ket">Tanpa sinyal: hanya koordinat dan data Anda sendiri yang bisa dicari.</div>';
-    else if (q.length < 3) html += '<div class="ket">Ketik minimal 3 huruf.</div>';
-    else if (!sudah) html += `<button type="button" data-online="1">Cari tempat “${esc(q)}”<small>Desa, dusun, kampung, sungai, kota (BIG dan OpenStreetMap)</small></button>`;
+    if (selesai && !online.sibuk && !hits.length) html += '<div class="ket">Tidak ditemukan. Coba ejaan lain, atau tambahkan nama kabupaten setelah koma.</div>';
+    if (sudah && !online.sibuk && big.k && (big.k.desa.galat || big.k.rupa.galat || !online.hasil) && navigator.onLine) html += '<button type="button" data-online="1">Cari lagi</button>';
+    if (q.length < 3) html += '<div class="ket">Ketik minimal 3 huruf.</div>';
+    else if (!navigator.onLine) { if (!lokal) html += '<div class="ket">Tanpa sinyal, dan daftar nama tempat belum terunduh: hanya koordinat dan data Anda sendiri yang bisa dicari.</div>'; }
+    else if (!sudah) html += lokal ? '<button type="button" data-online="1">Cari juga di OpenStreetMap<small>Perlu sinyal: alamat, sekolah, kantor, dan lainnya</small></button>' : `<button type="button" data-online="1">Cari tempat “${esc(q)}”<small>Desa, dusun, kampung, sungai, kota (BIG dan OpenStreetMap)</small></button>`;
     if (q.length >= 3 && window.CariBIG) html += `<div class="ket">${CariBIG.PESAN_LUAR}</div>` + CariBIG.luar(q).map(([nama, alamat]) => `<a href="${alamat}" target="_blank" rel="noopener">${nama} ↗</a>`).join('');
+    if (lokal) html += `<div class="ket">${NamaLokal.SUMBER}</div>`;
   }
   list.innerHTML = html;
 }
@@ -161,7 +165,11 @@ async function pergi(h) {
     try {
       const b = await CariBIG.batas(h.oid);
       h = { ...h, lat: b.lat, lon: b.lon, batas: b.kotak, bidang: b.bidang, sub: `${h.sub}${b.luas ? ` · ±${b.luas.toFixed(1)} km²` : ''}${b.indikatif ? ' · batas indikatif' : ''}` };
-    } catch (e) { toast('Batas desa gagal diambil. Coba ketuk lagi.'); return; }
+    } catch (e) {
+      // Tanpa sinyal: tetap tandai titik tengah desa dari daftar di HP.
+      if (h.lat == null) { toast('Batas desa gagal diambil. Coba ketuk lagi.'); return; }
+      toast('Batas desa tidak bisa diambil; yang ditandai titik tengahnya.');
+    }
     hapusPenanda();
   }
   const isi = document.createElement('div'); isi.className = 'cari-pop';
@@ -184,7 +192,8 @@ async function pergi(h) {
 
 let buka = false;
 input.addEventListener('input', () => { clearTimeout(timer); buka = true; timer = setTimeout(tampil, 150); });
-input.addEventListener('focus', () => { buka = true; tampil(); });
+input.addEventListener('focus', () => { buka = true; tampil(); if (window.NamaLokal) NamaLokal.muat().catch(() => {}); });
+window.addEventListener('namatempat', () => { if (buka && input.value.trim()) tampil(); });
 input.addEventListener('keydown', ev => {
   if (ev.key === 'Escape') { buka = false; list.innerHTML = ''; input.blur(); return; }
   if (ev.key !== 'Enter') return;

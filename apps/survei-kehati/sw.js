@@ -5,7 +5,7 @@ const CACHE = 'kehati-app';
 const TILES = 'kehati-tiles';
 const AI_CACHE = 'kehati-ai-3.8.1';
 const TILE_MAX = 6000;
-const FILES = ['./index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './vendor/leaflet.js', './vendor/leaflet.css', './vendor/navtools.js', './vendor/pdf.min.js', './vendor/pdf.worker.min.js', './vendor/geotiff.js', './vendor/proj4.js', './vendor/sql-wasm.js', './vendor/sql-wasm.wasm', './layer-katalog.js', './layer-pembaruan.js', './cari-big.js', './cari-lokasi.js', './layer-tematik.js', './layout-peta.js', './peta-dunia.html', './peta-3d.html'];
+const FILES = ['./index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './vendor/leaflet.js', './vendor/leaflet.css', './vendor/navtools.js', './vendor/pdf.min.js', './vendor/pdf.worker.min.js', './vendor/geotiff.js', './vendor/proj4.js', './vendor/sql-wasm.js', './vendor/sql-wasm.wasm', './layer-katalog.js', './layer-pembaruan.js', './cari-big.js', './nama-lokal.js', './citra-aman.js', './cari-lokasi.js', './layer-tematik.js', './layout-peta.js', './peta-dunia.html', './peta-3d.html'];
 const SCOPE = self.registration.scope;
 const INDEX = new URL('./index.html', SCOPE).href;
 const OWN = new Set(FILES.map((f) => new URL(f, SCOPE).href));

@@ -461,6 +461,8 @@ html.hemat * { animation: none !important; transition: none !important; }
 <script src="layer-pembaruan.js"></script>
 <script src="layer-tematik.js"></script>
 <script src="layout-peta.js"></script>
+<script src="citra-aman.js"></script>
+<script src="nama-lokal.js"></script>
 <script src="cari-big.js"></script>
 <script src="cari-lokasi.js"></script>
 <script>
@@ -1688,8 +1690,10 @@ function renderMap() {
     L.control.zoom({ position: 'topright' }).addTo(MAP.m);
     try { MAP.base = localStorage.getItem('survei-kehati-base') || 'hyb'; } catch (e) { MAP.base = 'hyb'; }
     if (!BASES[MAP.base]) MAP.base = 'hyb';
-    MAP.tile = L.tileLayer(BASES[MAP.base][0], { attribution: BASES[MAP.base][1], maxZoom: 22, maxNativeZoom: BASES[MAP.base][2], detectRetina: false, updateWhenZooming: false, keepBuffer: hemat() ? 1 : 2 }).addTo(MAP.m);
-    MAP.labels = L.layerGroup([L.tileLayer(ROADS_URL, { maxZoom: 22, maxNativeZoom: 19, pane: 'overlayPane', opacity: .8 }), L.tileLayer(LABELS_URL, { maxZoom: 22, maxNativeZoom: 19, pane: 'overlayPane', opacity: .95 })]);
+    MAP.tile = L.tileLayer(BASES[MAP.base][0], { attribution: BASES[MAP.base][1], maxZoom: 22, maxNativeZoom: BASES[MAP.base][2], detectRetina: false, updateWhenZooming: false, keepBuffer: hemat() ? 1 : 2, crossOrigin: 'anonymous' });
+    if (window.CitraAman) CitraAman(MAP.tile);
+    MAP.tile.addTo(MAP.m);
+    MAP.labels = L.layerGroup([L.tileLayer(ROADS_URL, { maxZoom: 22, maxNativeZoom: 19, pane: 'overlayPane', opacity: .8, crossOrigin: 'anonymous' }), L.tileLayer(LABELS_URL, { maxZoom: 22, maxNativeZoom: 19, pane: 'overlayPane', opacity: .95, crossOrigin: 'anonymous' })]);
     if (DENGAN_NAMA.includes(MAP.base)) MAP.labels.addTo(MAP.m);
     L.control.scale({ imperial: false, position: 'bottomright', maxWidth: 90 }).addTo(MAP.m);
     MAP.layers = L.layerGroup().addTo(MAP.m);

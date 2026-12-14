@@ -140,7 +140,13 @@ function rapikan(temuan, u, pusat) {
 }
 
 const simpanan = new Map();
+/* Dari daftar nama di HP (nama-lokal.js): langsung, juga tanpa sinyal. null selama daftar belum dimuat. */
+const lokal = (q, pusat) => (window.NamaLokal && !dariTautan(q) ? NamaLokal.cari(urai(q), pusat) : null);
+
 function cari(q, pusat, kabar) {
+  const ada = lokal(q, pusat);
+  if (ada) { kabar(ada); return; }
+  if (window.NamaLokal) NamaLokal.muat().catch(() => {});
   const u = urai(q);
   if (u.nama.join('').length < 3) { kabar({ desa: { hasil: [] }, rupa: { hasil: [] }, pendek: true }); return; }
   const kunci = bersih(q);
@@ -200,5 +206,5 @@ const luar = q => [['Cari di Google Earth', `https://earth.google.com/web/search
 const PESAN_PENDEK = 'Tautan itu tidak memuat koordinat. Di Google Maps, tekan lama titiknya, salin angka koordinatnya, lalu tempel di sini.';
 const PESAN_LUAR = 'Belum ketemu? Cari di Google, salin koordinat atau tautannya, lalu tempel di kotak ini.';
 
-window.CariBIG = { cari, batas, dariTautan, luar, PESAN_PENDEK, PESAN_LUAR };
+window.CariBIG = { cari, lokal, batas, dariTautan, luar, PESAN_PENDEK, PESAN_LUAR };
 })();

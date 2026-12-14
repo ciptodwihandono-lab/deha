@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#111214">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Peta 3D KEHATI</title>
+<link rel="stylesheet" href="https://js.arcgis.com/4.33/esri/themes/dark/main.css">
+<style>
+  :root{--ink:#e8e4d8;--gold:#c9b98a;--muted:#8f8b7d;--line:#33363d;--dark:#111214}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--dark);color:var(--ink);
+    font:14px/1.45 Georgia,serif;-webkit-text-size-adjust:100%}
+  #scene{position:fixed;inset:0;background:#0c0d0f}
+
+  /* judul kecil di atas scene */
+  #hud{position:absolute;left:12px;top:calc(10px + env(safe-area-inset-top));z-index:5;
+    background:rgba(10,10,12,.76);border:1px solid var(--line);padding:7px 11px;pointer-events:none;
+    max-width:calc(100vw - 24px)}
+  #hud b{display:block;font-size:12px;letter-spacing:.18em;font-weight:400;color:var(--gold)}
+  #hud span{display:block;font-size:10.5px;color:var(--muted);margin-top:1px}
+
+  /* kredit peta, wajib tampil */
+  #attr{position:absolute;left:8px;right:8px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:4;
+    font-size:9.5px;line-height:1.4;color:#c4bfb1;text-align:center;pointer-events:none;
+    background:rgba(10,10,12,.64);border:1px solid #2a2c31;border-radius:3px;padding:4px 7px;
+    text-shadow:0 1px 2px #000}
+  #attr b{font-weight:400;color:#c9b98a}
+
+  /* alat analisis */
+  #tools{position:absolute;left:0;right:0;bottom:0;z-index:6;display:flex;gap:6px;
+    padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:rgba(12,13,15,.9);
+    border-top:1px solid var(--line);overflow-x:auto}
+  #tools button{flex:1 1 0;min-width:0;min-height:46px;padding:4px 6px;font:12.5px Georgia,serif;color:var(--gold);
+    background:#1b1d21;border:1px solid var(--line);border-radius:8px;cursor:pointer;touch-action:manipulation;
+    display:flex;align-items:center;justify-content:center;gap:5px;line-height:1.15;text-align:left}
+  #tools button[aria-pressed="true"]{background:#3e3a30;color:#fff;border-color:var(--gold)}
+  #tools button:active{background:#3e3a30}
+  #tools svg{width:17px;height:17px;flex:0 0 auto}
+
+  #hint{position:absolute;left:10px;right:10px;bottom:calc(66px + env(safe-area-inset-bottom));z-index:5;
+    background:rgba(10,10,12,.86);border:1px solid #2a2c31;border-radius:8px;padding:8px 11px;
+    font-size:12px;line-height:1.45;color:#ddd8c9}
+  #hint[hidden]{display:none}
+  #hint b{color:var(--gold);font-weight:400}
+
+  /* panel pengaturan analisis */
+  #sheet{position:fixed;left:0;right:0;bottom:0;z-index:20;max-height:76dvh;overflow-y:auto;
+    background:rgba(17,18,20,.98);border-top:1px solid var(--line);border-radius:18px 18px 0 0;
+    padding:8px 18px calc(20px + env(safe-area-inset-bottom));transform:translateY(105%);
+    transition:transform .24s ease;box-shadow:0 -10px 30px rgba(0,0,0,.45)}
+  #sheet.open{transform:translateY(0)}
+  #sheet .grab{width:42px;height:4px;border-radius:2px;background:#4a4c52;margin:0 auto 12px}
+  #sheet h2{font-size:14px;letter-spacing:.14em;font-weight:400;margin:0 0 2px}
+  #sheet p.sub{font-size:11.5px;color:var(--muted);margin:0 0 12px}
+  #btnClose{position:absolute;right:12px;top:10px;width:40px;height:40px;padding:0;
+    font:22px/1 Georgia,serif;color:var(--muted);background:none;border:1px solid var(--line);
+    border-radius:20px;cursor:pointer;touch-action:manipulation}
+  #btnClose:active{color:var(--gold);background:#2a2c31}
+  .row{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid #24262b}
+  .row label{flex:1;font-size:13.5px;color:var(--ink)}
+  .row .val{font-size:12px;color:var(--muted);min-width:64px;text-align:right}
+  .row input[type=range]{accent-color:var(--gold);width:45%}
+  .row input[type=text]{flex:1;min-width:0;padding:7px 9px;border:1px solid var(--line);border-radius:6px;
+    background:#15171a;color:var(--ink);font:13px Georgia,serif}
+  #btnSheet{position:absolute;right:10px;top:calc(10px + env(safe-area-inset-top));z-index:6;
+    min-height:44px;padding:0 13px;font:13px Georgia,serif;color:var(--gold);background:rgba(10,10,12,.86);
+    border:1px solid var(--line);border-radius:22px;cursor:pointer;touch-action:manipulation}
+  .credit{font-size:10.5px;color:var(--muted);line-height:1.55;margin-top:14px;border-top:1px solid #24262b;padding-top:12px}
+  .credit b{color:var(--gold);font-weight:400}
+
+  /* pengaman: scene kosong tanpa internet diberi keterangan, bukan layar hitam */
+  #net{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;
+    padding:24px;background:rgba(12,13,15,.96)}
+  #net[hidden]{display:none}
+  .netcard{max-width:330px;text-align:center;background:#17191c;border:1px solid var(--line);
+    border-radius:12px;padding:22px 20px}
+  .netcard b{display:block;font-size:15px;letter-spacing:.06em;font-weight:400;color:var(--gold)}
+  .netcard p{font-size:13px;line-height:1.55;color:var(--muted);margin:9px 0 16px}
+  #netTry{min-height:44px;padding:0 22px;font:14px Georgia,serif;color:var(--gold);
+    background:#22252a;border:1px solid var(--line);border-radius:22px;cursor:pointer;
+    touch-action:manipulation}
+  #netTry:active{background:#3e3a30}
+
+  html.embed #hud{display:none}
+  @media (min-width:760px){
+    #sheet{left:auto;right:18px;bottom:18px;width:340px;border:1px solid var(--line);
+      border-radius:12px;transform:translateY(calc(100% + 30px))}
+    #sheet.open{transform:translateY(0)}
+    #tools{justify-content:center}
+    #tools button{flex:0 1 170px}
+    #attr{bottom:78px;text-align:left;left:12px;right:auto;max-width:560px}
+    #hint{left:12px;right:auto;max-width:430px}
+  }
+</style>
+</head>
+<body>
+<div id="scene"></div>
+
+<div id="hud"><b>PETA 3D KEHATI</b><span id="stat">memuat terrain…</span></div>
+<button type="button" id="btnSheet" aria-expanded="false">Atur</button>
+
+<div id="hint" hidden></div>
+<div id="attr"><b>Esri</b> World Imagery, World Elevation 3D (Terrain 3D) &middot; Powered by Esri</div>
+
+<div id="tools">
+  <button type="button" data-tool="viewshed" aria-pressed="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12h20"/><path d="M12 12 4 5M12 12l8-7M12 12v8"/></svg>Bidikan
+  </button>
+  <button type="button" data-tool="los" aria-pressed="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20 20 4"/><circle cx="4" cy="20" r="2"/><circle cx="20" cy="4" r="2"/></svg>Garis pandang
+  </button>
+  <button type="button" data-tool="dist" aria-pressed="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 18 18 4"/><path d="m4 14 0 4 4 0M18 10V6h-4"/></svg>Jarak
+  </button>
+  <button type="button" data-tool="clear">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg>Hapus
+  </button>
+</div>
+
+<div id="net" hidden role="alert">
+  <div class="netcard">
+    <b>Peta 3D perlu internet</b>
+    <p>Mesin 3D dan terrain diambil dari Esri dan belum bisa dimuat. Periksa koneksi, lalu coba lagi.</p>
+    <button type="button" id="netTry">Coba lagi</button>
+  </div>
+</div>
+
+<div id="sheet" aria-label="Pengaturan peta 3D">
+  <div class="grab"></div>
+  <button type="button" id="btnClose" aria-label="Tutup panel">&times;</button>
+  <h2>PENGATURAN 3D</h2>
+  <p class="sub">Ketuk peta untuk menaruh titik analisis. Geser satu jari, cubit dua jari, geser dua jari ke atas untuk memiringkan.</p>
+
+  <div class="row"><label for="rFar">Jarak bidikan</label><input type="range" id="rFar" min="200" max="5000" step="100" value="2500"><span class="val" id="vFar">2,5 km</span></div>
+  <div class="row"><label for="rTilt">Kemiringan bidikan</label><input type="range" id="rTilt" min="20" max="130" step="5" value="85"><span class="val" id="vTilt">85&deg;</span></div>
+  <div class="row"><label for="rHead">Arah bidikan</label><input type="range" id="rHead" min="0" max="355" step="5" value="0"><span class="val" id="vHead">0&deg;</span></div>
+  <div class="row"><label for="rFov">Sudut pandang</label><input type="range" id="rFov" min="30" max="120" step="5" value="90"><span class="val" id="vFov">90&deg;</span></div>
+  <div class="row"><label for="rEye">Tinggi mata (m)</label><input type="text" id="rEye" value="1,7" inputmode="decimal"></div>
+
+  <div class="credit">
+    Analisis 3D dihitung di HP dan ditampilkan sebagai <b>overlay</b> di atas terrain, mengikuti cara kerja
+    ArcGIS 3D visual analysis (bidikan/viewshed, garis pandang, jarak). Citra dan terrain milik Esri;
+    sumber relief: Airbus, USGS, NGA, NASA, CGIAR, NLS, OS, NMA, Geodatastyrelsen, GSA, GSI, Intermap,
+    dan GIS User Community.<br><br>
+    <b>Tips:</b> miringkan peta dulu (dua jari, geser ke atas) agar overlay bidikan terlihat jelas.
+  </div>
+</div>
+
+<script src="https://js.arcgis.com/4.33/"></script>
+<script>
+/* Peta 3D KEHATI: terrain Esri + overlay analisis pandangan (bidikan, garis pandang, jarak).
+   Semua perhitungan analisis berjalan di HP; yang diunduh hanya citra dan terrain. */
+(function () {
+  'use strict';
+  const el = id => document.getElementById(id);
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('embed') === '1') document.documentElement.classList.add('embed');
+
+  const netEl = el('net');
+  let siap = false, gagal = 0;
+
+  function showNet(on) { netEl.hidden = !on; }
+  el('netTry').addEventListener('click', () => { showNet(false); location.reload(); });
+
+  // Bila mesin 3D tidak termuat dalam 25 detik, beri keterangan (bukan layar hitam).
+  const timer = setTimeout(() => { if (!siap) { showNet(true); el('stat').textContent = 'belum tersambung'; } }, 25000);
+
+  if (!window.require) { clearTimeout(timer); showNet(true); return; }
+
+  const CFG = { far: 2500, tilt: 85, heading: 0, fov: 90, eye: 1.7 };
+  let view = null, ptsLayer = null, pts = [], mode = '', losObs = null, startPt = null;
+  const analyses = [];
+
+  function stat(t) { el('stat').textContent = t; }
+  function hint(t) {
+    const h = el('hint');
+    if (!t) { h.hidden = true; h.innerHTML = ''; return; }
+    h.innerHTML = t; h.hidden = false;
+  }
+  function post(type, data) {
+    if (window.parent === window) return;
+    try { window.parent.postMessage(Object.assign({ source: 'kehati-3d', type }, data || {}), '*'); } catch (e) {}
+  }
+
+  function setMode(m) {
+    mode = m; losObs = null; startPt = null;
+    document.querySelectorAll('#tools button[data-tool]').forEach(b => {
+      b.setAttribute('aria-pressed', b.dataset.tool === m ? 'true' : 'false');
+    });
+    hint({
+      viewshed: '<b>Bidikan:</b> ketuk satu titik di peta. Area yang tampak dari titik itu diberi warna, area yang terhalang tidak.',
+      los: losObs ? '<b>Garis pandang:</b> ketuk sasaran kedua.' : '<b>Garis pandang:</b> ketuk titik pengamat, lalu ketuk sasaran.',
+      dist: startPt ? '<b>Jarak:</b> ketuk titik kedua.' : '<b>Jarak:</b> ketuk titik pertama.',
+    }[m] || '');
+    stat(m ? { viewshed: 'siap menaruh titik bidikan', los: 'siap menaruh pengamat', dist: 'siap mengukur jarak' }[m] : 'siap');
+  }
+
+  function clearAll() {
+    while (analyses.length) { const a = analyses.pop(); try { view.analyses.remove(a); } catch (e) {} }
+    losObs = null; startPt = null;
+    stat('overlay dihapus');
+  }
+
+  function setup(opts) {
+    siap = true; clearTimeout(timer); showNet(false);
+    const lat = Number.isFinite(opts.lat) ? opts.lat : (Number.isFinite(qs.get('lat') * 1) && qs.get('lat') !== null ? +qs.get('lat') : 1.18);
+    const lon = Number.isFinite(opts.lon) ? opts.lon : (qs.get('lon') !== null ? +qs.get('lon') : 102.32);
+    const zoom = Number.isFinite(opts.zoom) ? opts.zoom : (qs.get('z') !== null ? +qs.get('z') : 15);
+    view.goTo({ center: [lon, lat], zoom: Math.max(3, Math.min(19, zoom)), tilt: 55, heading: 0 }).then(() => {
+      stat('siap · ketuk alat untuk analisis');
+      post('ready', {});
+    }).catch(() => { stat('siap'); post('ready', {}); });
+  }
+
+  require([
+    'esri/Map', 'esri/Basemap', 'esri/views/SceneView',
+    'esri/layers/TileLayer', 'esri/layers/ElevationLayer', 'esri/Ground',
+    'esri/layers/GraphicsLayer', 'esri/Graphic', 'esri/geometry/Point',
+    'esri/analysis/ViewshedAnalysis', 'esri/analysis/Viewshed',
+    'esri/analysis/LineOfSightAnalysis', 'esri/analysis/LineOfSightAnalysisObserver', 'esri/analysis/LineOfSightAnalysisTarget',
+    'esri/analysis/DirectLineMeasurementAnalysis'
+  ], function (Map, Basemap, SceneView, TileLayer, ElevationLayer, Ground,
+    GraphicsLayer, Graphic, Point,
+    ViewshedAnalysis, Viewshed, LineOfSightAnalysis, LOSObserver, LOSTarget, DirectLineMeasurement) {
+
+    const imagery = new TileLayer({
+      url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer',
+      title: 'Citra satelit'
+    });
+    const labels = new TileLayer({
+      url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer',
+      title: 'Batas & nama tempat'
+    });
+    const ground = new Ground({
+      layers: [new ElevationLayer({
+        url: 'https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer',
+        title: 'Terrain 3D'
+      })]
+    });
+    const basemap = new Basemap({ baseLayers: [imagery], referenceLayers: [labels] });
+    ptsLayer = new GraphicsLayer({ title: 'Titik survei', elevationInfo: { mode: 'on-the-ground' } });
+
+    const map = new Map({ basemap, ground, layers: [ptsLayer] });
+    view = new SceneView({
+      container: 'scene', map, qualityProfile: 'medium',
+      center: [102.32, 1.18], zoom: 15, tilt: 62,
+      environment: { atmosphereEnabled: true, starsEnabled: false },
+      popup: { dockEnabled: false, autoOpenEnabled: true },
+      constraints: { altitude: { min: 20 } }
+    });
+    view.ui.remove(['zoom', 'attribution', 'navigation-toggle', 'compass']);
+    // Ukuran scene mengikuti wadahnya (dibuka di iframe, layar diputar, panel muncul).
+    const ukur = () => { try { view.resize(); } catch (e) {} };
+    window.addEventListener('resize', ukur);
+    window.addEventListener('orientationchange', () => setTimeout(ukur, 250));
+    if (window.ResizeObserver) new ResizeObserver(ukur).observe(el('scene'));
+    setTimeout(ukur, 600); setTimeout(ukur, 2500);
+
+    view.when(() => setup({}), err => {
+      clearTimeout(timer); showNet(true);
+      stat('mesin 3D gagal dimuat');
+      post('error', { message: String(err && err.message || err) });
+    });
+
+    view.on('layerview-create-error', e => {
+      gagal++;
+      if (gagal >= 2) showNet(true);
+    });
+
+    // ---- titik survei dari aplikasi ----
+    function setPoints(list) {
+      pts = Array.isArray(list) ? list : [];
+      ptsLayer.removeAll();
+      const many = pts.length > 120;
+      pts.slice(0, 600).forEach(p => {
+        if (!Number.isFinite(p.lat) || !Number.isFinite(p.lon)) return;
+        ptsLayer.add(new Graphic({
+          geometry: new Point({ longitude: p.lon, latitude: p.lat }),
+          symbol: {
+            type: 'simple-marker', style: 'circle', size: 8,
+            color: p.c || '#ffd23f', outline: { color: '#ffffff', width: 1 }
+          },
+          attributes: { nama: p.n || 'Titik', taksa: p.t || '' },
+          popupTemplate: { title: '{nama}', content: '{taksa}' }
+        }));
+        if (!many && p.n) {
+          ptsLayer.add(new Graphic({
+            geometry: new Point({ longitude: p.lon, latitude: p.lat }),
+            symbol: { type: 'text', color: '#ffffff', haloColor: '#000000', haloSize: 1.4,
+              font: { size: 10, weight: 'bold' }, text: p.n, yoffset: -12 }
+          }));
+        }
+      });
+      stat(pts.length ? pts.length + ' titik survei dimuat' : 'siap · ketuk alat untuk analisis');
+    }
+
+    // ---- titik di tanah di bawah ketukan ----
+    async function pickPoint(ev) {
+      const hit = await view.hitTest(ev, { include: [ptsLayer] });
+      if (hit.ground && hit.ground.mapPoint) return hit.ground.mapPoint;
+      const g = (hit.results || []).find(r => r.mapPoint);
+      return g ? g.mapPoint : null;
+    }
+    const obsPoint = p => new Point({
+      spatialReference: p.spatialReference, x: p.x, y: p.y, z: (p.z || 0) + CFG.eye
+    });
+
+    view.on('click', async ev => {
+      if (!mode) return;
+      try {
+        const p = await pickPoint(ev);
+        if (!p) { hint('Titik tanah tidak terbaca. Ketuk lagi tepat di permukaan tanah.'); return; }
+        if (mode === 'viewshed') {
+          const an = new ViewshedAnalysis();
+          view.analyses.add(an); analyses.push(an);
+          an.viewsheds.add(new Viewshed({
+            observer: { type: 'point', x: p.x, y: p.y, z: (p.z || 0) + CFG.eye, spatialReference: p.spatialReference },
+            farDistance: CFG.far, tilt: CFG.tilt, heading: CFG.heading,
+            horizontalFieldOfView: CFG.fov, verticalFieldOfView: 60
+          }));
+          setMode('');
+          stat('bidikan ' + (CFG.far / 1000).toFixed(1).replace('.', ',') + ' km');
+        } else if (mode === 'los') {
+          if (!losObs) {
+            losObs = obsPoint(p);
+            hint('<b>Garis pandang:</b> ketuk sasaran kedua.');
+            stat('pengamat ditaruh · ketuk sasaran');
+            return;
+          }
+          const an = new LineOfSightAnalysis({
+            observer: new LOSObserver({ position: losObs }),
+            targets: [new LOSTarget({ position: obsPoint(p) })]
+          });
+          view.analyses.add(an); analyses.push(an);
+          setMode('');
+          stat('garis pandang dihitung');
+        } else if (mode === 'dist') {
+          if (!startPt) {
+            startPt = obsPoint(p);
+            hint('<b>Jarak:</b> ketuk titik kedua.');
+            stat('titik pertama ditaruh · ketuk titik kedua');
+            return;
+          }
+          const an = new DirectLineMeasurement({ startPoint: startPt, endPoint: obsPoint(p) });
+          view.analyses.add(an); analyses.push(an);
+          setMode('');
+          stat('jarak dihitung');
+        }
+      } catch (e) {
+        stat('analisis gagal: ' + (e && e.message ? e.message : e));
+      }
+    });
+
+    window.KEHATI3D = {
+      setPoints,
+      // ringkasan keadaan scene, dipakai saat memeriksa tampilan
+      diag: () => ({ zoom: view.zoom, scale: view.scale, tilt: view.camera.tilt, heading: view.camera.heading,
+        size: [view.width, view.height], ready: view.ready,
+        camera: view.camera.position && [view.camera.position.longitude, view.camera.position.latitude, view.camera.position.z],
+        layers: view.map.layers.map(l => l.title + '|' + (l.url || '')) }),
+      setView: v => { if (v && Number.isFinite(v.lat) && Number.isFinite(v.lon)) view.goTo({ center: [v.lon, v.lat], zoom: v.zoom || 15, tilt: 55 }); },
+      tool: setMode,
+      clear: clearAll
+    };
+
+    // ---- kendali ----
+    document.querySelectorAll('#tools button[data-tool]').forEach(b => {
+      b.addEventListener('click', () => {
+        const t = b.dataset.tool;
+        if (t === 'clear') { clearAll(); setMode(''); return; }
+        setMode(mode === t ? '' : t);
+      });
+    });
+
+    function syncRange(id, key, fmt) {
+      const r = el(id);
+      const upd = () => { CFG[key] = +r.value; el('v' + id.slice(1)).innerHTML = fmt(+r.value); };
+      r.addEventListener('input', upd); upd();
+    }
+    syncRange('rFar', 'far', v => (v / 1000).toFixed(1).replace('.', ',') + ' km');
+    syncRange('rTilt', 'tilt', v => v + '&deg;');
+    syncRange('rHead', 'heading', v => v + '&deg;');
+    syncRange('rFov', 'fov', v => v + '&deg;');
+    el('rEye').addEventListener('change', () => {
+      const v = parseFloat(el('rEye').value.replace(',', '.'));
+      CFG.eye = Number.isFinite(v) && v >= 0 && v < 200 ? v : 1.7;
+      el('rEye').value = String(CFG.eye).replace('.', ',');
+    });
+
+    const sheet = el('sheet');
+    const openSheet = on => { sheet.classList.toggle('open', on); el('btnSheet').setAttribute('aria-expanded', on ? 'true' : 'false'); };
+    el('btnSheet').addEventListener('click', () => openSheet(!sheet.classList.contains('open')));
+    el('btnClose').addEventListener('click', () => openSheet(false));
+
+    setMode('');
+  }, err => {
+    clearTimeout(timer); showNet(true); stat('mesin 3D gagal dimuat');
+    post('error', { message: String(err && err.message || err) });
+  });
+
+  // ---- pesan dari aplikasi induk ----
+  window.addEventListener('message', e => {
+    const d = e.data;
+    if (!d || d.source !== 'kehati-3d') return;
+    if (!window.KEHATI3D) return;
+    if (d.type === 'points') window.KEHATI3D.setPoints(d.points);
+    else if (d.type === 'view') window.KEHATI3D.setView(d.view);
+    else if (d.type === 'tool') window.KEHATI3D.tool(d.tool);
+    else if (d.type === 'clear') window.KEHATI3D.clear();
+    else if (d.type === 'ping') post('ready', {});
+  });
+  post('page', {});
+})();
+</script>
+</body>
+</html>

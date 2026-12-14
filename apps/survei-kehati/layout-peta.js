@@ -47,7 +47,7 @@ const OVERLAYS = {
   rambu: { l: 'Rambu laut (OpenSeaMap)', url: xyz('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png'), max: 18, color: '#2b6cb0', attr: '© OpenSeaMap contributors' },
 };
 const INSETS = { kabupaten: [800000, 'Sekitar kabupaten'], provinsi: [3000000, 'Sekitar provinsi'], pulau: [10000000, 'Pulau'], indonesia: [45000000, 'Indonesia'] };
-const ELEMENTS = { title: 'Judul', legend: 'Legenda', scale: 'Arah utara & skala', inset: 'Peta inset', source: 'Sumber', logo: 'Logo', note: 'Teks bebas' };
+const ELEMENTS = { title: 'Judul', legend: 'Legenda', scale: 'Arah utara & skala', inset: 'Peta inset', source: 'Sumber', logo: 'Logo', note: 'Teks bebas', analisis: 'Kotak analisis' };
 const PALETTE = ['#e6412f', '#1f78d1', '#f2a007', '#8e44ad', '#16a085', '#d81b60', '#795548', '#00acc1'];
 
 /* ---------- koordinat ---------- */
@@ -197,7 +197,7 @@ async function readSpatial(file) {
 
 /* ---------- keadaan ---------- */
 let O = null, K = 'layout-peta', CFG = null, ui = null, imported = [], logos = [], logoImgs = [], view = null, sel = null, raf = 0;
-const defaults = () => ({ paper: 'A4', orient: 'landscape', tpl: 'auto', basemap: 'sat', grid: true, crs: 'geo', legendTitle: 'Legenda', title: '', note: '', source: '', inset: 'provinsi', boxes: {}, off: { note: true }, layers: {}, over: {}, custom: [] });
+const defaults = () => ({ paper: 'A4', orient: 'landscape', tpl: 'auto', basemap: 'sat', grid: true, crs: 'geo', legendTitle: 'Legenda', title: '', note: '', source: '', credit: null, inset: 'provinsi', boxes: {}, off: { note: true }, layers: {}, over: {}, custom: [] });
 const load = () => { try { return Object.assign(defaults(), JSON.parse(localStorage.getItem(K) || '{}')); } catch (e) { return defaults(); } };
 const persist = () => { try { localStorage.setItem(K, JSON.stringify(CFG)); localStorage.setItem(K + ':logo', JSON.stringify(logos)); } catch (e) {} };
 
@@ -217,15 +217,15 @@ function page() {
   if (tpl === 'kanan') {
     const sw = 74 * k, x = W - m - sw + 1.5 * k, w = sw - 1.5 * k;
     map = { x: m, y: m, w: W - 2 * m - sw - g, h: H - 2 * m };
-    box = { title: [x, m, w, 30 * k], legend: [x, m + 32 * k, w, H - 2 * m - 32 * k - 108 * k], scale: [x, H - m - 106 * k, w, 27 * k], inset: [x, H - m - 77 * k, w, 40 * k], source: [x, H - m - 35 * k, w, 22 * k], logo: [x, H - m - 12 * k, w, 12 * k], note: [m + 4 * k, H - m - 24 * k, 70 * k, 18 * k] };
+    box = { title: [x, m, w, 30 * k], legend: [x, m + 32 * k, w, H - 2 * m - 32 * k - 108 * k], scale: [x, H - m - 106 * k, w, 27 * k], inset: [x, H - m - 77 * k, w, 40 * k], source: [x, H - m - 35 * k, w, 22 * k], logo: [x, H - m - 12 * k, w, 12 * k], note: [m + 4 * k, H - m - 24 * k, 70 * k, 18 * k], analisis: [m + 4 * k, m + 4 * k, 82 * k, 46 * k] };
   } else if (tpl === 'bawah') {
     const ph = 96 * k, y = H - m - ph + 1.5 * k, w = W - 2 * m, lw = w * 0.4, mw = w * 0.3, rw = w - lw - mw - 2 * g;
     map = { x: m, y: m, w, h: H - 2 * m - ph - g };
-    box = { title: [m, y, w, 20 * k], legend: [m, y + 22 * k, lw, ph - 23.5 * k], scale: [m + lw + g, y + 22 * k, mw, 30 * k], source: [m + lw + g, y + 54 * k, mw, ph - 55.5 * k], inset: [m + lw + mw + 2 * g, y + 22 * k, rw, ph - 39.5 * k], logo: [m + lw + mw + 2 * g, y + ph - 15.5 * k, rw, 14 * k], note: [m + 4 * k, map.y + map.h - 24 * k, 70 * k, 18 * k] };
+    box = { title: [m, y, w, 20 * k], legend: [m, y + 22 * k, lw, ph - 23.5 * k], scale: [m + lw + g, y + 22 * k, mw, 30 * k], source: [m + lw + g, y + 54 * k, mw, ph - 55.5 * k], inset: [m + lw + mw + 2 * g, y + 22 * k, rw, ph - 39.5 * k], logo: [m + lw + mw + 2 * g, y + ph - 15.5 * k, rw, 14 * k], note: [m + 4 * k, map.y + map.h - 24 * k, 70 * k, 18 * k], analisis: [map.x + map.w - 84 * k - 4 * k, map.y + 4 * k, 84 * k, 46 * k] };
   } else {
     map = { x: m, y: m, w: W - 2 * m, h: H - 2 * m };
     const r = W - m - 3 * k, t = m + 3 * k, bt = H - m - 3 * k, l = m + 3 * k;
-    box = { title: [W / 2 - 60 * k, t, 120 * k, 22 * k], legend: [l, bt - 70 * k, 62 * k, 70 * k], scale: [r - 62 * k, bt - 27 * k, 62 * k, 27 * k], inset: [r - 55 * k, t, 55 * k, 40 * k], source: [l + 65 * k, bt - 18 * k, 75 * k, 18 * k], logo: [l, t, 45 * k, 13 * k], note: [l, t + 16 * k, 60 * k, 18 * k] };
+    box = { title: [W / 2 - 60 * k, t, 120 * k, 22 * k], legend: [l, bt - 70 * k, 62 * k, 70 * k], scale: [r - 62 * k, bt - 27 * k, 62 * k, 27 * k], inset: [r - 55 * k, t, 55 * k, 40 * k], source: [l + 65 * k, bt - 18 * k, 75 * k, 18 * k], logo: [l, t, 45 * k, 13 * k], note: [l, t + 16 * k, 60 * k, 18 * k], analisis: [l, t + 40 * k, 80 * k, 46 * k] };
   }
   const key = CFG.paper + CFG.orient + tpl, saved = CFG.boxes[key] || {}, boxes = {};
   Object.keys(box).forEach(id => { const [x, y, w, h] = saved[id] || box[id]; boxes[id] = { x, y, w, h }; });
@@ -427,8 +427,29 @@ function legendItems(map) {
   return items;
 }
 const insetMpm = pg => Math.max(INSETS[CFG.inset][0], view.n * 8) / 1000 / Math.cos(Y2lat(view.cy) * D2R) * (55 * pg.k / Math.max(pg.boxes.inset.w, 1));
+/* ---------- kotak analisis ---------- */
+/* Indeks sudah dihitung aplikasi pemanggil (options.analysis) agar sama dengan tab Analisis.
+   Kotak hanya menampilkan kelompok yang layernya tampil dan ada di dalam bingkai peta. */
+const num2 = v => (typeof v === 'number' && isFinite(v)) ? v.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '–';
+function analisisRows(map) {
+  const layers = allLayers();
+  return (O.analysis || []).filter(a => {
+    const l = layers.find(x => x.id === a.id);
+    return l ? !l.hide && inFrame(l, map) : true;
+  });
+}
+/* Teks satu baris yang dipotong dengan elipsis bila lebih lebar dari ruangnya. */
+function ellip(ctx, ppm, str, size, width, bold) {
+  ctx.font = `${bold ? '700 ' : ''}${size * ppm}px ${FONT}`;
+  let s = String(str ?? '');
+  if (ctx.measureText(s).width <= width * ppm) return s;
+  while (s.length > 2 && ctx.measureText(s + '…').width > width * ppm) s = s.slice(0, -1);
+  return s.replace(/[\s,;]+$/, '') + '…';
+}
 function drawBox(ctx, ppm, pg, id, b, stats) {
   const k = pg.k, pad = 2 * k;
+  // Aplikasi yang tidak mengirim data analisis tidak mendapat kotak kosong.
+  if (id === 'analisis' && !(O.analysis || []).length) return;
   if (id !== 'logo') rect(ctx, ppm, b.x, b.y, b.w, b.h, '#fff', '#111', 0.3 * k);
   ctx.save(); ctx.beginPath(); ctx.rect(b.x * ppm, b.y * ppm, b.w * ppm, b.h * ppm); ctx.clip();
   if (id === 'title' || id === 'note') {
@@ -482,12 +503,45 @@ function drawBox(ctx, ppm, pg, id, b, stats) {
     else marker(ctx, ppm, cx, cy, 1.6 * k, 'kotak', '#e22', '#fff', 0.4 * k);
     rect(ctx, ppm, b.x, b.y, b.w, b.h, null, '#111', 0.6 * k);
   } else if (id === 'source') {
+    // Sumber data dan kredit peta bisa diubah pengguna: ketuk kotak ini, atau isi di panel "Sumber & kredit".
     const attr = [BASEMAPS[CFG.basemap].attr, ...Object.entries(overlayDefs()).filter(([i]) => CFG.over[i]).map(([, d]) => d.attr)].filter(Boolean);
-    const str = (CFG.source || O.source || '') + (attr.length ? '\n' + attr.join('; ') : '');
+    const kredit = CFG.credit == null ? attr.join('; ') : CFG.credit;
+    const str = [(CFG.source || O.source || ''), kredit].filter(s => s && s.trim()).join('\n');
     let fs = 2.3 * k, lines;
     for (;; fs *= 0.92) { lines = wrap(ctx, ppm, str, fs, b.w - 2 * pad); if (lines.length * fs * 1.25 <= b.h - 5.5 * k || fs < 1.3 * k) break; }
     text(ctx, ppm, 'Sumber:', b.x + pad, b.y + pad + 1.2 * k, 2.7 * k, { bold: true });
     lines.forEach((s, i) => text(ctx, ppm, s, b.x + pad, b.y + pad + 4.6 * k + i * fs * 1.25, fs));
+  } else if (id === 'analisis') {
+    const list = analisisRows(pg.map), x0 = b.x + pad, w = b.w - 2 * pad, top = b.y + pad + 8.6 * k, bottom = b.y + b.h - pad * 0.7;
+    text(ctx, ppm, 'Analisis keanekaragaman', x0, b.y + pad + 2.1 * k, 3.1 * k, { bold: true });
+    text(ctx, ppm, 'Indeks dari catatan jenis di area peta', x0, b.y + pad + 5.4 * k, 1.9 * k, { color: '#555' });
+    if (!list.length) text(ctx, ppm, 'Belum ada data jenis di area ini.', x0, top + 2 * k, 2.2 * k, { color: '#666' });
+    else {
+      const nameW = w * 0.3, cw = (w - nameW) / 6, cols = ['Taksa', 'S', 'N', "H'", 'E', 'D', 'R'];
+      let fs = 2.2 * k;
+      for (; fs > 1.15 * k; fs *= 0.93) if (list.length * fs * 1.5 + fs * 4.2 <= bottom - top) break;
+      const rowH = fs * 1.55;
+      let y = top + fs * 0.9;
+      text(ctx, ppm, ellip(ctx, ppm, cols[0], fs * 0.95, nameW, true), x0, y, fs * 0.95, { bold: true });
+      cols.slice(1).forEach((c, i) => text(ctx, ppm, c, x0 + nameW + cw * (i + 0.5), y, fs * 0.95, { bold: true, align: 'center' }));
+      y += fs * 0.85;
+      ctx.strokeStyle = '#111'; ctx.lineWidth = 0.25 * k * ppm;
+      ctx.beginPath(); ctx.moveTo(x0 * ppm, y * ppm); ctx.lineTo((x0 + w) * ppm, y * ppm); ctx.stroke();
+      list.forEach(a => {
+        y += rowH;
+        text(ctx, ppm, ellip(ctx, ppm, a.name, fs, nameW - 1.5 * k, false), x0, y, fs);
+        [a.S, a.N, num2(a.H), num2(a.E), num2(a.D), num2(a.R)].forEach((v, i) => text(ctx, ppm, String(v ?? '–'), x0 + nameW + cw * (i + 0.5), y, fs, { align: 'center' }));
+      });
+      // Jenis terbanyak per kelompok dicetak bila masih ada ruang di bawah tabel.
+      const sy = y + fs * 1.25;
+      if (list.some(a => (a.top || []).length) && sy + list.length * fs * 1.1 <= bottom) {
+        ctx.beginPath(); ctx.moveTo(x0 * ppm, (sy - fs * 0.5) * ppm); ctx.lineTo((x0 + w) * ppm, (sy - fs * 0.5) * ppm); ctx.stroke();
+        list.forEach((a, i) => {
+          const str = a.top && a.top.length ? `${a.name}: ${a.top.join(', ')}` : a.name;
+          text(ctx, ppm, ellip(ctx, ppm, str, fs * 0.85, w, false), x0, sy + fs * 0.6 + i * fs * 1.1, fs * 0.85, { color: '#333' });
+        });
+      }
+    }
   } else if (id === 'logo') {
     if (!logoImgs.length) { if (!stats) { rect(ctx, ppm, b.x, b.y, b.w, b.h, null, '#c33', 0.2 * k); text(ctx, ppm, 'LOGO (tambahkan di panel)', b.x + b.w / 2, b.y + b.h / 2, 2.4 * k, { align: 'center', color: '#c33' }); } }
     else {
@@ -616,6 +670,13 @@ const CSS = `
 .lp-stage{position:relative}
 .lp-msg{position:absolute;left:12px;right:12px;bottom:12px;padding:10px 14px;border-radius:10px;background:#14332a;color:#fff;font-size:13px}
 .lp-msg[hidden]{display:none}
+/* Ubah sumber langsung dari lembar: kotak sumber diketuk lalu muncul isian. */
+.lp-modal{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(8,18,24,.55)}
+.lp-card{width:100%;max-width:430px;max-height:90%;overflow:auto;background:#fff;color:#17232b;border-radius:12px;padding:14px 16px;box-shadow:0 10px 34px rgba(0,0,0,.35)}
+.lp-card b{display:block;font-size:15px;margin:0 0 6px}
+.lp-card label{display:block;font-size:12px;color:#5a6b75;margin:10px 0 3px}
+.lp-card textarea{width:100%;box-sizing:border-box;padding:8px;border:1px solid #cfd8dd;border-radius:8px;font:13px/1.4 inherit;color:#17232b;background:#fff}
+.lp-card .lp-row{margin-top:12px}
 @media (max-width:760px){.lp{flex-direction:column-reverse}.lp-side{width:100%;height:52%;border-right:0;border-top:1px solid #cfd8dd}.lp-stage{padding:6px}}
 `;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -643,10 +704,14 @@ function panelHTML() {
     <label>Nama layer (khusus WMS)</label><input type="text" id="lpXWms">
     <div class="lp-row"><button type="button" data-a="addserver">Tambah server</button></div>
   </details>
+  <details open><summary>Sumber &amp; kredit</summary>
+    <label>Sumber data (bisa diedit; ketuk kotak Sumber di pratinjau untuk mengubah)</label><textarea rows="3" data-c="source">${esc(CFG.source || O.source)}</textarea>
+    <label>Kredit peta (kosong = kredit peta dasar otomatis)</label><textarea rows="2" data-c="credit" placeholder="${esc(BASEMAPS[CFG.basemap].attr)}&#10;contoh: Survei lapangan 2026 (Tim KEHATI)">${esc(CFG.credit == null ? '' : CFG.credit)}</textarea>
+    <div class="lp-row"><button type="button" data-a="creditauto">Pakai kredit otomatis</button></div>
+  </details>
   <details><summary>Judul &amp; teks</summary>
     <label>Judul (baris pertama besar)</label><textarea rows="3" data-c="title">${esc(CFG.title || O.title)}</textarea>
     <label>Judul legenda</label><input type="text" data-c="legendTitle" value="${esc(CFG.legendTitle)}">
-    <label>Sumber data</label><textarea rows="3" data-c="source">${esc(CFG.source || O.source)}</textarea>
     <label>Teks bebas (tampilkan lewat "Isi lembar")</label><textarea rows="2" data-c="note">${esc(CFG.note)}</textarea>
     <label>Cakupan peta inset</label><select data-c="inset">${opts(INSETS, CFG.inset, v => v[1])}</select>
   </details>
@@ -751,7 +816,11 @@ function pointer(c) {
   });
   const up = e => {
     if (!pts.delete(e.pointerId)) return;
-    if (!pts.size) { drag = null; persist(); }
+    if (!pts.size) {
+      // Ketukan (tanpa geser) pada kotak Sumber membuka isian sumber.
+      if (drag && drag.type === 'box' && drag.id === 'source' && !drag.moved) editSource();
+      drag = null; persist();
+    }
     else if (pts.size === 1 && drag && drag.type === 'pinch') drag = panFrom(...pts.values().next().value);
   };
   stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
@@ -773,6 +842,29 @@ function addLogo(file) {
 }
 function pick(accept, multiple, fn) { const i = document.createElement('input'); i.type = 'file'; if (accept) i.accept = accept; i.multiple = multiple; i.onchange = () => [...i.files].forEach(fn); i.click(); }
 let msgTimer = 0;
+/* Isian sumber di atas lembar: angka dan kredit bisa diubah tanpa mencari panel. */
+function editSource() {
+  if (!ui || ui.querySelector('.lp-modal')) return;
+  const d = document.createElement('div');
+  d.className = 'lp-modal';
+  d.innerHTML = `<div class="lp-card" role="dialog" aria-label="Ubah sumber peta">
+    <b>Ubah sumber peta</b>
+    <label>Sumber data</label><textarea rows="4">${esc(CFG.source || O.source)}</textarea>
+    <label>Kredit peta (kosongkan untuk kredit otomatis)</label><textarea rows="2" placeholder="${esc(BASEMAPS[CFG.basemap].attr)}">${esc(CFG.credit == null ? '' : CFG.credit)}</textarea>
+    <div class="lp-row"><button type="button" class="go" data-ok>Simpan</button><button type="button" data-no>Tutup</button></div></div>`;
+  ui.appendChild(d);
+  const [a, b] = d.querySelectorAll('textarea');
+  a.focus();
+  d.querySelector('[data-ok]').addEventListener('click', () => {
+    CFG.source = a.value;
+    CFG.credit = b.value.trim() ? b.value : null;
+    const t = ui.querySelector('textarea[data-c="source"]'), c = ui.querySelector('textarea[data-c="credit"]');
+    if (t) t.value = CFG.source;
+    if (c) c.value = CFG.credit == null ? '' : CFG.credit;
+    persist(); redraw(); d.remove();
+  });
+  d.querySelector('[data-no]').addEventListener('click', () => d.remove());
+}
 function st(m) {
   const el = ui && ui.querySelector('.lp-msg'); if (!el) return;
   el.textContent = m; el.hidden = false; clearTimeout(msgTimer); msgTimer = setTimeout(() => { el.hidden = true; }, 6000);
@@ -818,6 +910,7 @@ function onClick(e) {
     const id = 'x' + Date.now(); CFG.custom.push({ id, name: name || 'Layer server', url, wms }); CFG.over[id] = 0.8; renderLists(); persist(); redraw();
   }
   if (a === 'delserver') { CFG.custom = CFG.custom.filter(c => c.id !== b.dataset.id); delete CFG.over[b.dataset.id]; renderLists(); persist(); redraw(); }
+  if (a === 'creditauto') { CFG.credit = null; const c = ui.querySelector('textarea[data-c="credit"]'); if (c) c.value = ''; persist(); redraw(); }
   if (a === 'share' && lastFile) navigator.share({ files: [lastFile], title: lastFile.name }).catch(() => {});
 }
 const onResize = () => redraw();
@@ -831,8 +924,10 @@ function close() {
   ui.remove(); ui = null; onTile = () => {};
   if (pushed) { pushed = false; history.back(); }
 }
-/* options: { app, title, source, layers:[{id,name,color,kind,geojson,dashed,shape,label}], view:{lat,lon,zoom,bounds} }
-   view.bounds [barat, selatan, timur, utara] = area peta di layar; bila diisi, lembar mengikutinya. */
+/* options: { app, title, source, layers:[{id,name,color,kind,geojson,dashed,shape,label}], view:{lat,lon,zoom,bounds},
+   analysis:[{id,name,S,N,H,E,D,R,top:[string]}] }
+   view.bounds [barat, selatan, timur, utara] = area peta di layar; bila diisi, lembar mengikutinya.
+   analysis dipakai kotak "Analisis keanekaragaman"; id dicocokkan dengan id layer (mis. 'obs:burung'). */
 function open(options) {
   if (ui) return;
   O = options; K = 'layout-peta:' + (O.app || 'umum'); CFG = load(); sel = null;

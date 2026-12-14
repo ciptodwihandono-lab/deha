@@ -164,9 +164,15 @@ body.v-obs .fab { bottom: calc(146px + env(safe-area-inset-bottom, 0px)); width:
 .mapinfo.min { right: auto; padding: 0; background: none; border: 0; box-shadow: none; }
 .mapinfo.min .mi-open { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); font: 600 13px/1.2 inherit; box-shadow: var(--shadow); cursor: pointer; }
 /* Peta Dunia dibuka penuh di atas aplikasi. */
-#duniaWrap { position: fixed; inset: 0; z-index: 2500; background: #0c0d0f; }
-#duniaWrap iframe { width: 100%; height: 100%; border: 0; display: block; }
-#duniaClose { position: absolute; z-index: 2; right: 10px; top: calc(10px + env(safe-area-inset-top)); min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid #3a3d44; background: rgba(12,13,15,.86); color: #e8e4d8; font: 650 14px/1 system-ui, sans-serif; cursor: pointer; }
+#duniaWrap, #tigaWrap { position: fixed; inset: 0; z-index: 2500; background: #0c0d0f; }
+#duniaWrap iframe, #tigaWrap iframe { width: 100%; height: 100%; border: 0; display: block; }
+#duniaClose, #tigaClose { position: absolute; z-index: 2; right: 10px; top: calc(10px + env(safe-area-inset-top)); min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid #3a3d44; background: rgba(12,13,15,.86); color: #e8e4d8; font: 650 14px/1 system-ui, sans-serif; cursor: pointer; }
+/* Peta Dunia tidak menjawab: beri keterangan, bukan layar hitam. */
+#duniaNet, #tigaNet { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; padding: 24px; background: #0c0d0f; color: #e8e4d8; text-align: center; }
+#duniaNet .card, #tigaNet .card { max-width: 330px; border: 1px solid #3a3d44; border-radius: 12px; background: #17191c; padding: 22px 20px; }
+#duniaNet b, #tigaNet b { display: block; font-size: 15px; font-weight: 650; color: #c9b98a; letter-spacing: .04em; }
+#duniaNet p, #tigaNet p { font-size: 14px; line-height: 1.5; color: #9b968a; margin: 8px 0 16px; }
+#duniaNet button, #tigaNet button { min-height: 44px; padding: 0 20px; border-radius: 10px; border: 1px solid #3a3d44; background: #22252a; color: #e8e4d8; font: 650 14px/1 system-ui, sans-serif; cursor: pointer; }
 /* Atribusi peta: kecil dan tidak menimpa panel info (berada di luar kontainer peta yang bisa diputar). */
 #mapWrap .leaflet-control-attribution { font-size: 10px; line-height: 1.4; padding: 0 5px; max-width: calc(100vw - 110px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: rgba(255,255,255,.75); color: #333; }
 #mapWrap .leaflet-control-attribution a { color: #0b5cad; }
@@ -401,6 +407,7 @@ html.hemat * { animation: none !important; transition: none !important; }
       <button type="button" id="mLayout" aria-label="Layout peta (cetak PDF atau gambar)" title="Layout peta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v16H3zM15 4v16M15 9h6M6 16l3-5 3 5z"/></svg></button>
       <button type="button" id="mPetaku" aria-label="Peta Saya (impor GeoPDF)" title="Peta Saya"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></svg></button>
       <button type="button" id="mDunia" aria-label="Peta Dunia" title="Peta Dunia"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 2.5 15.4 0 18M12 3c-2.5 2.6-2.5 15.4 0 18"/></svg></button>
+      <button type="button" id="m3d" aria-label="Peta 3D (analisis pandangan)" title="Peta 3D"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg></button>
     </div>
   </div>
   <button type="button" id="mNorth" hidden aria-label="Arah utara: ketuk untuk mengembalikan utara ke atas" title="Utara ke atas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 16 12H8z" fill="#d33"/><path d="M12 22 8 12h8z" fill="currentColor" opacity=".55"/><text x="12" y="9.6" text-anchor="middle" font-size="5.5" font-weight="700" fill="#fff" font-family="system-ui,sans-serif">U</text></svg></button>
@@ -409,6 +416,24 @@ html.hemat * { animation: none !important; transition: none !important; }
 <div id="duniaWrap" hidden>
   <iframe id="duniaFrame" title="Peta Dunia"></iframe>
   <button type="button" id="duniaClose" aria-label="Tutup Peta Dunia">Tutup</button>
+  <div id="duniaNet" hidden role="alert">
+    <div class="card">
+      <b>Peta Dunia perlu internet</b>
+      <p>Peta belum bisa dimuat. Periksa koneksi, lalu coba lagi.</p>
+      <button type="button" id="duniaRetry">Coba lagi</button>
+    </div>
+  </div>
+</div>
+<div id="tigaWrap" hidden>
+  <iframe id="tigaFrame" title="Peta 3D" allow="webgl; fullscreen"></iframe>
+  <button type="button" id="tigaClose" aria-label="Tutup Peta 3D">Tutup</button>
+  <div id="tigaNet" hidden role="alert">
+    <div class="card">
+      <b>Peta 3D perlu internet</b>
+      <p>Mesin 3D dan terrain belum bisa dimuat. Periksa koneksi, lalu coba lagi.</p>
+      <button type="button" id="tigaRetry">Coba lagi</button>
+    </div>
+  </div>
 </div>
 <button type="button" class="fab" id="fab" aria-label="Ambil foto dan buat titik"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
 <nav class="tabs" id="tabs">
@@ -1834,8 +1859,21 @@ function openCompass() {
 $('mCompass').addEventListener('click', openCompass);
 $('mPetaku').addEventListener('click', () => go({ v: 'petasaya' }));
 /* Peta Dunia: halaman terpisah di folder yang sama, dibuka penuh di atas peta. */
+let duniaTimer = 0;
+// Bila peta tidak mengirim pesan "ready" dalam 8 detik, tampilkan keterangan.
+function duniaTunggu() {
+  clearTimeout(duniaTimer);
+  $('duniaNet').hidden = true;
+  duniaTimer = setTimeout(() => { if (!$('duniaWrap').hidden) $('duniaNet').hidden = false; }, 8000);
+}
+function duniaSiap() {
+  clearTimeout(duniaTimer);
+  $('duniaNet').hidden = true;
+}
 function closeDunia(viaBack) {
   if ($('duniaWrap').hidden) return;
+  clearTimeout(duniaTimer);
+  $('duniaNet').hidden = true;
   $('duniaWrap').hidden = true;
   if (!viaBack) history.back();
 }
@@ -1845,9 +1883,70 @@ $('mDunia').addEventListener('click', () => {
   if (!f.getAttribute('src')) f.setAttribute('src', 'peta-dunia.html?embed=1');
   $('duniaWrap').hidden = false;
   history.pushState(view, '');
+  duniaTunggu();
 });
 $('duniaClose').addEventListener('click', () => closeDunia(false));
-window.addEventListener('popstate', () => closeDunia(true));
+$('duniaRetry').addEventListener('click', () => {
+  // Muat ulang halaman peta; penanda waktu membuat permintaan tidak dianggap sama.
+  $('duniaFrame').setAttribute('src', 'peta-dunia.html?embed=1&r=' + Date.now());
+  duniaTunggu();
+});
+window.addEventListener('message', (e) => {
+  if (!e.data) return;
+  if (e.data.source === 'kehati-3d') {
+    if (e.data.type === 'ready') { tigaSiap(); tigaKirim(); }
+    return;
+  }
+  if (e.data.source !== 'kehati-world-map') return;
+  if (e.data.type === 'ready') duniaSiap();
+});
+/* ---- Peta 3D: terrain Esri + overlay analisis pandangan (bidikan, garis pandang, jarak) ----
+   Halaman peta-3d.html memakai ArcGIS Maps SDK for JavaScript; titik survei dikirim dari sini. */
+let tigaTimer = 0;
+function tigaPoin() {
+  const pts = [];
+  for (const s of mapSurveys()) for (const o of Object.values(s.obs)) {
+    if (o.lat == null || pts.length >= 400) continue;
+    pts.push({ lat: +o.lat, lon: +o.lon, n: o.nama || kindL(o), t: kindL(o) });
+  }
+  for (const t of S.titik) { if (pts.length >= 400) break; pts.push({ lat: t.lat, lon: t.lon, n: t.nama || 'Titik', c: t.c || '#8e44ad' }); }
+  return pts;
+}
+function tigaKirim() {
+  const f = $('tigaFrame');
+  if (!f || !f.contentWindow) return;
+  f.contentWindow.postMessage({ source: 'kehati-3d', type: 'points', points: tigaPoin() }, '*');
+  const c = MAP.m && MAP.m.getCenter();
+  if (c) f.contentWindow.postMessage({ source: 'kehati-3d', type: 'view', view: { lat: c.lat, lon: c.lng, zoom: Math.max(14, Math.round(MAP.m.getZoom())) } }, '*');
+}
+function tigaTunggu() {
+  clearTimeout(tigaTimer);
+  // Mesin 3D ±3 MB: beri waktu 25 detik sebelum keterangan "perlu internet" tampil.
+  tigaTimer = setTimeout(() => { if (!$('tigaWrap').hidden) $('tigaNet').hidden = false; }, 25000);
+}
+function tigaSiap() { clearTimeout(tigaTimer); $('tigaNet').hidden = true; }
+function closeTiga(viaBack) {
+  if ($('tigaWrap').hidden) return;
+  clearTimeout(tigaTimer);
+  $('tigaNet').hidden = true;
+  $('tigaWrap').hidden = true;
+  if (!viaBack) history.back();
+}
+$('m3d').addEventListener('click', () => {
+  setMapMenu(false);
+  const f = $('tigaFrame');
+  if (!f.getAttribute('src')) f.setAttribute('src', 'peta-3d.html?embed=1&r=' + Date.now());
+  $('tigaWrap').hidden = false;
+  history.pushState(view, '');
+  tigaTunggu();
+  if (f.getAttribute('src')) setTimeout(tigaKirim, 50);
+});
+$('tigaClose').addEventListener('click', () => closeTiga(false));
+$('tigaRetry').addEventListener('click', () => {
+  $('tigaFrame').setAttribute('src', 'peta-3d.html?embed=1&r=' + Date.now());
+  tigaTunggu();
+});
+window.addEventListener('popstate', () => { closeDunia(true); closeTiga(true); });
 function fitAll() {
   if (!MAP.m) return;
   const pts = [];
@@ -2514,10 +2613,18 @@ function openLayout(sid, screen) {
   layers.forEach(l => { if (l.kind === 'point' && l.label !== false) l.label = l.geojson.features.length <= 25; });
   const dates = list.map(s => s.tanggal).filter(Boolean).sort(), who = [...new Set(list.map(s => s.pengamat).filter(Boolean))].join(', ');
   const tanggal = !dates.length ? '' : dates[0] === dates[dates.length - 1] ? fmtDate(dates[0]) : `${fmtDate(dates[0])} sampai ${fmtDate(dates[dates.length - 1])}`;
+  // Kotak analisis di lembar: indeks per kelompok jenis, dihitung dengan rumus yang sama seperti tab Analisis.
+  const analysis = [...new Set(layers.filter(l => l.id.startsWith('obs:') && l.id !== 'obs:titik').map(l => l.id.slice(4)))]
+    .map(k => {
+      const rows = list.flatMap(s => Object.values(s.obs).filter(o => o.tax === k && (o.ilmiah || o.nama)).map(o => [s, o]));
+      if (!rows.length) return null;
+      const st = faunaStats(rows);
+      return { id: 'obs:' + k, name: taxOf(k).l, S: st.S, N: st.N, H: st.H, E: st.E, D: st.D, R: st.R, top: st.list.slice(0, 3).map(x => `${x.nama} (${x.n})`) };
+    }).filter(Boolean);
   const c = MAP.m && MAP.m.getCenter(), b = screen && c && MAP.m.getBounds();
   // Dari tombol di peta lembarnya mengikuti layar; dari halaman survei atau tab Data mengikuti data.
   LayoutPeta.open({
-    app: 'survei-kehati', layers, view: c ? { lat: c.lat, lon: c.lng, zoom: MAP.m.getZoom(), bounds: b ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] : null } : null,
+    app: 'survei-kehati', layers, analysis, view: c ? { lat: c.lat, lon: c.lng, zoom: MAP.m.getZoom(), bounds: b ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] : null } : null,
     title: `PETA KEANEKARAGAMAN HAYATI\n${one ? surveyName(one) + (one.lokasi && one.nama ? ', ' + one.lokasi : '') : 'Semua survei'}`,
     source: `Survei KEHATI${tanggal ? ' ' + tanggal : ''}${who ? ', pengamat ' + who : ''}. Koordinat GPS/digitasi, datum WGS 84.`,
   });

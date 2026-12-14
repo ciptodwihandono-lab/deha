@@ -74,7 +74,7 @@ function parseCoord(q) {
   return { lat, lon };
 }
 
-let hits = [], online = { q: '', hasil: null, sibuk: false }, penanda = null, timer = null;
+let hits = [], online = { q: '', hasil: null, sibuk: false }, big = { q: '', k: null }, penanda = null, garis = null, timer = null;
 
 function milikSendiri(q) {
   const cocok = s => String(s || '').toLowerCase().includes(q), out = [];
@@ -100,13 +100,26 @@ function tampil() {
   if (k) tambah({ grp: 'Koordinat', lat: k.lat, lon: k.lon, label: fmtCoord(k.lat, k.lon), sub: 'Ketuk untuk ke titik ini' });
   else {
     milikSendiri(ql).forEach(tambah);
-    if (online.q === q && online.hasil) {
-      online.hasil.forEach(tambah);
-      if (!online.hasil.length) html += '<div class="ket">Tempat tidak ditemukan. Coba nama lain atau tambahkan nama kabupatennya.</div>';
-    } else if (!navigator.onLine) html += '<div class="ket">Tanpa sinyal: hanya koordinat dan data Anda sendiri yang bisa dicari.</div>';
+    const sudah = online.q === q;
+    if (sudah && big.q === q && big.k) {
+      const k = big.k;
+      const bagian = (judul, b, grp) => {
+        b.hasil.forEach(h => tambah({ ...h, grp }));
+        if (b.sibuk) html += `<div class="ket">${judul}: mencari di server BIG…</div>`;
+        else if (b.galat) html += `<div class="ket">${judul}: server BIG tidak menjawab.</div>`;
+        if (b.lebih) html += `<div class="ket">Masih ada ${b.lebih} desa bernama mirip. Tambahkan nama kecamatan atau kabupaten, mis. “${esc(q)}, sleman”.</div>`;
+      };
+      bagian('Desa/kelurahan', k.desa, 'Desa dan kelurahan (BIG)');
+      bagian('Dusun dan kampung', k.rupa, 'Dusun, kampung, nama rupabumi (BIG)');
+    }
+    if (sudah && online.hasil) online.hasil.forEach(tambah);
+    const bigSelesai = sudah && big.k && !big.k.desa.sibuk && !big.k.rupa.sibuk;
+    if (sudah && online.sibuk) html += '<div class="ket">OpenStreetMap: mencari…</div>';
+    if (bigSelesai && !online.sibuk && !hits.length) html += '<div class="ket">Tidak ditemukan. Coba ejaan lain, atau tambahkan nama kabupaten setelah koma.</div>';
+    if (sudah && !online.sibuk && big.k && (big.k.desa.galat || big.k.rupa.galat || !online.hasil)) html += '<button type="button" data-online="1">Cari lagi</button>';
+    if (!navigator.onLine) html += '<div class="ket">Tanpa sinyal: hanya koordinat dan data Anda sendiri yang bisa dicari.</div>';
     else if (q.length < 3) html += '<div class="ket">Ketik minimal 3 huruf.</div>';
-    else if (online.sibuk) html += '<div class="ket">Mencari…</div>';
-    else html += `<button type="button" data-online="1">Cari tempat “${esc(q)}”<small>Desa, sungai, pantai, kota (OpenStreetMap)</small></button>`;
+    else if (!sudah) html += `<button type="button" data-online="1">Cari tempat “${esc(q)}”<small>Desa, dusun, kampung, sungai, kota (BIG dan OpenStreetMap)</small></button>`;
   }
   list.innerHTML = html;
 }
@@ -115,8 +128,12 @@ function tampil() {
 async function cariTempat() {
   const q = input.value.trim();
   if (q.length < 3 || online.sibuk || !navigator.onLine || parseCoord(q)) { tampil(); return; }
-  if (online.q === q && online.hasil) { tampil(); return; }
-  online = { q, hasil: null, sibuk: true }; tampil();
+  const ulang = online.q === q;
+  if (ulang && online.hasil && big.k && !big.k.desa.galat && !big.k.rupa.galat) { tampil(); return; }
+  big = { q, k: null };
+  online = { q, hasil: ulang ? online.hasil : null, sibuk: true };
+  if (window.CariBIG) CariBIG.cari(q, MAP.m.getCenter(), k => { if (big.q !== q) return; big.k = k; if (input.value.trim() === q && buka) tampil(); });
+  buka = true; tampil();
   try {
     const c = MAP.m.getCenter();
     const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=10&accept-language=id&countrycodes=id&viewbox=${c.lng - 1},${c.lat + 1},${c.lng + 1},${c.lat - 1}&q=${encodeURIComponent(q)}`);
@@ -126,12 +143,20 @@ async function cariTempat() {
       return { grp: 'Tempat (OpenStreetMap)', lat: +p.lat, lon: +p.lon, label: p.name || String(p.display_name).split(',')[0], sub: p.display_name, batas: bb && bb[1] - bb[0] > 0.002 ? [[bb[0], bb[2]], [bb[1], bb[3]]] : null };
     });
   } catch (e) { toast('Pencarian tempat gagal. Periksa sinyal lalu coba lagi.'); }
-  online.sibuk = false; tampil();
+  online.sibuk = false; if (buka) tampil();
 }
 
-function hapusPenanda() { if (penanda) { penanda.remove(); penanda = null; } }
-function pergi(h) {
-  list.innerHTML = ''; input.blur(); hapusPenanda();
+function hapusPenanda() { if (penanda) { penanda.remove(); penanda = null; } if (garis) { garis.remove(); garis = null; } }
+async function pergi(h) {
+  buka = false; list.innerHTML = ''; input.blur(); hapusPenanda();
+  if (h.oid != null) {
+    toast('Mengambil batas desa dari BIG…');
+    try {
+      const b = await CariBIG.batas(h.oid);
+      h = { ...h, lat: b.lat, lon: b.lon, batas: b.kotak, bidang: b.bidang, sub: `${h.sub}${b.luas ? ` · ±${b.luas.toFixed(1)} km²` : ''}${b.indikatif ? ' · batas indikatif' : ''}` };
+    } catch (e) { toast('Batas desa gagal diambil. Coba ketuk lagi.'); return; }
+    hapusPenanda();
+  }
   const isi = document.createElement('div'); isi.className = 'cari-pop';
   let jarak = '';
   if (LAST_POS) { const [dm, arah] = distBear(LAST_POS.latitude, LAST_POS.longitude, h.lat, h.lon); jarak = `<br>Dari posisi saya: ${fmtLen(dm)}, arah ${Math.round(arah)}°`; }
@@ -140,19 +165,21 @@ function pergi(h) {
   isi.querySelector('[data-c="simpan"]').addEventListener('click', () => {
     hapusPenanda(); addTitik(h.lat, h.lon);
     const t = S.titik[S.titik.length - 1];
-    if (h.grp === 'Tempat (OpenStreetMap)') { t.nama = h.label; t.u = Date.now(); save(); drawTitik(); }
+    if (h.grp !== 'Koordinat') { t.nama = h.label; t.u = Date.now(); save(); drawTitik(); }
   });
   isi.querySelector('[data-c="hapus"]').addEventListener('click', hapusPenanda);
   const icon = L.divIcon({ className: '', iconSize: [30, 40], iconAnchor: [15, 39], popupAnchor: [0, -34], html: '<svg width="30" height="40" viewBox="0 0 30 40"><path d="M15 1C7.3 1 1.5 6.9 1.5 14.3 1.5 24.5 15 39 15 39s13.5-14.5 13.5-24.7C28.5 6.9 22.7 1 15 1z" fill="#6a3fb5" stroke="#fff" stroke-width="2"/><circle cx="15" cy="14.5" r="5" fill="#fff"/></svg>' });
-  penanda = L.marker([h.lat, h.lon], { icon, zIndexOffset: 600 }).addTo(MAP.m).bindPopup(isi, { minWidth: 220, autoPanPaddingTopLeft: [10, 70] });
+  penanda = L.marker([h.lat, h.lon], { icon, zIndexOffset: 600 }).addTo(MAP.m).bindPopup(isi, { minWidth: 220, autoPanPaddingTopLeft: [62, 66] });
+  if (h.bidang) garis = L.polygon(h.bidang, { color: '#ffd400', weight: 3, fillOpacity: 0.08, interactive: false }).addTo(MAP.m);
   if (h.batas) MAP.m.fitBounds(h.batas, { maxZoom: 17, animate: false }); else MAP.m.setView([h.lat, h.lon], Math.max(MAP.m.getZoom(), 16), { animate: false });
   penanda.openPopup();
 }
 
-input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(tampil, 150); });
-input.addEventListener('focus', tampil);
+let buka = false;
+input.addEventListener('input', () => { clearTimeout(timer); buka = true; timer = setTimeout(tampil, 150); });
+input.addEventListener('focus', () => { buka = true; tampil(); });
 input.addEventListener('keydown', ev => {
-  if (ev.key === 'Escape') { list.innerHTML = ''; input.blur(); return; }
+  if (ev.key === 'Escape') { buka = false; list.innerHTML = ''; input.blur(); return; }
   if (ev.key !== 'Enter') return;
   ev.preventDefault(); clearTimeout(timer);
   if (parseCoord(input.value)) { tampil(); if (hits[0]) pergi(hits[0]); } else cariTempat();
@@ -162,5 +189,5 @@ list.addEventListener('click', ev => {
   if (ev.target.closest('[data-online]')) { cariTempat(); return; }
   const b = ev.target.closest('[data-i]'); if (b && hits[+b.dataset.i]) pergi(hits[+b.dataset.i]);
 });
-document.addEventListener('pointerdown', ev => { if (!box.contains(ev.target)) list.innerHTML = ''; });
+document.addEventListener('pointerdown', ev => { if (!box.contains(ev.target)) { buka = false; list.innerHTML = ''; } });
 })();

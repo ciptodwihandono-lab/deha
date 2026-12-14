@@ -406,6 +406,7 @@ html.hemat * { animation: none !important; transition: none !important; }
       <button type="button" id="mCompass" aria-label="Kompas" title="Kompas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m12 6 2.5 6h-5z" fill="#d33" stroke="#d33"/><path d="m12 18-2.5-6h5z"/></svg></button>
       <button type="button" id="mPoint" aria-pressed="false" aria-label="Buat titik" title="Buat titik"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z"/><path d="M12 7v6M9 10h6"/></svg></button>
       <button type="button" id="mRotate" aria-pressed="false" aria-label="Putar peta" title="Putar peta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/><path d="m12 8 2 5h-4z" fill="currentColor"/></svg></button>
+      <button type="button" id="mTema" aria-label="Layer tematik (kehutanan, BIG, global)" title="Layer tematik"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3 3 5v16l6-2 6 2 6-2V3l-6 2zM9 3v16M15 5v16"/></svg></button>
       <button type="button" id="mLayout" aria-label="Layout peta (cetak PDF atau gambar)" title="Layout peta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v16H3zM15 4v16M15 9h6M6 16l3-5 3 5z"/></svg></button>
       <button type="button" id="mPetaku" aria-label="Peta Saya (impor GeoPDF)" title="Peta Saya"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></svg></button>
       <button type="button" id="mDunia" aria-label="Peta Dunia" title="Peta Dunia"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 2.5 15.4 0 18M12 3c-2.5 2.6-2.5 15.4 0 18"/></svg></button>
@@ -456,6 +457,7 @@ html.hemat * { animation: none !important; transition: none !important; }
 <input type="file" id="importIn" accept=".json,application/json" hidden>
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/navtools.js"></script>
+<script src="layer-tematik.js"></script>
 <script src="layout-peta.js"></script>
 <script>
 'use strict';
@@ -1686,6 +1688,8 @@ function renderMap() {
     if (MAP.base === 'hyb') MAP.labels.addTo(MAP.m);
     L.control.scale({ imperial: false, position: 'bottomright', maxWidth: 90 }).addTo(MAP.m);
     MAP.layers = L.layerGroup().addTo(MAP.m);
+    // Layer tematik (Kemenhut, BIG, global): daftar, warna, dan cek data ada di layer-tematik.js.
+    MAP.tema = window.LayerTematik ? LayerTematik.pasang(L, MAP.m, { app: 'survei-kehati' }) : null;
     rotPatch();
     // Kontrol zoom & atribusi dipindah ke luar kontainer peta supaya tidak ikut berputar.
     $('mapWrap').appendChild(MAP.m._controlContainer); $('mapWrap').classList.add('leaflet-touch');
@@ -2628,11 +2632,12 @@ function openLayout(sid, screen) {
   const c = MAP.m && MAP.m.getCenter(), b = screen && c && MAP.m.getBounds();
   // Dari tombol di peta lembarnya mengikuti layar; dari halaman survei atau tab Data mengikuti data.
   LayoutPeta.open({
-    app: 'survei-kehati', layers, analysis, view: c ? { lat: c.lat, lon: c.lng, zoom: MAP.m.getZoom(), bounds: b ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] : null } : null,
+    app: 'survei-kehati', over: MAP.tema ? MAP.tema.aktif() : null, layers, analysis, view: c ? { lat: c.lat, lon: c.lng, zoom: MAP.m.getZoom(), bounds: b ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] : null } : null,
     title: `PETA KEANEKARAGAMAN HAYATI\n${one ? surveyName(one) + (one.lokasi && one.nama ? ', ' + one.lokasi : '') : 'Semua survei'}`,
     source: `Survei KEHATI${tanggal ? ' ' + tanggal : ''}${who ? ', pengamat ' + who : ''}. Koordinat GPS/digitasi, datum WGS 84.`,
   });
 }
+$('mTema').addEventListener('click', ev => { ev.stopPropagation(); if (MAP.tema) MAP.tema.buka(); else toast('Layer tematik belum termuat. Buka aplikasi sekali saat ada sinyal.'); });
 $('mLayout').addEventListener('click', () => openLayout(MAP.focus || '', true));
 function geojson() {
   const F = [];

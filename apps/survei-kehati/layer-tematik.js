@@ -1,0 +1,242 @@
+/* Layer tematik (Kementerian Kehutanan, BIG Satu Peta, dan sumber global) untuk Peta Survei dan
+   Survei KEHATI (file yang sama di kedua aplikasi). Gambarnya diambil langsung dari server penyedia
+   saat ditampilkan; bagian yang pernah tampil disimpan service worker untuk dipakai tanpa sinyal. */
+(function () {
+'use strict';
+
+const R = 6378137, WORLD = 2 * Math.PI * R;
+const bbox = (z, x, y) => { const s = WORLD / 2 ** z, x0 = x * s - WORLD / 2, y1 = WORLD / 2 - y * s; return `${x0},${y1 - s},${x0 + s},${y1}`; };
+const xyz = t => (z, x, y) => t.replace('{z}', z).replace('{x}', x).replace('{y}', y);
+
+const KEMENHUT = 'https://geoportal.planologi.kehutanan.go.id/server/rest/services/Peta_Interaktif_2026/';
+const BIG = 'https://kspservices.big.go.id/satupeta/rest/services/PUBLIK/';
+const GFW = 'https://tiles.globalforestwatch.org/';
+const S2 = 'https://ic.imagery1.arcgis.com/arcgis/rest/services/Sentinel2_10m_LandCover/ImageServer';
+
+/* Layanan peta ArcGIS: gambar diminta per kotak ubin. */
+const arc = (svc, sub, ekstra) => (z, x, y, px = 256) => `${svc}/export?bbox=${bbox(z, x, y)}&bboxSR=3857&imageSR=3857&size=${px},${px}&format=png32&transparent=true&f=image&layers=show:${sub}${ekstra ? ekstra() : ''}`;
+const wms = (u, layer, ekstra) => (z, x, y, px = 256) => `${u}${u.includes('?') ? '&' : '?'}service=WMS&request=GetMap&version=1.1.1&layers=${layer}&styles=&srs=EPSG:3857&bbox=${bbox(z, x, y)}&width=${px}&height=${px}&format=image/png&transparent=true${ekstra ? ekstra() : ''}`;
+// Data yang berubah harian ditandai: service worker mengambil yang baru dulu, simpanan hanya saat tanpa sinyal.
+const harian = () => '&segar=1';
+
+/* Tile Global Forest Watch berisi data mentah, diterjemahkan menjadi warna transparan sebelum digambar. */
+const decodeLoss = (d, z) => {
+  const e = z < 13 ? 0.3 + (z - 3) / 20 : 1;
+  for (let i = 0; i < d.length; i += 4) {
+    const a = d[i + 3] && d[i + 2] ? Math.min(255, Math.pow(d[i] / 255, e) * 255) : 0;
+    d[i] = 220; d[i + 1] = 102; d[i + 2] = 153; d[i + 3] = a;
+  }
+};
+const decodeForest = d => {
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i] + d[i + 1] + d[i + 2] < 40) d[i + 3] = 0; else { d[i] = 58; d[i + 1] = 125; d[i + 2] = 68; }
+  }
+};
+
+const GRUP = {
+  kawasan: 'Kawasan & izin kehutanan',
+  lahan: 'Tutupan lahan & perubahan',
+  api: 'Kebakaran & titik panas',
+  kehati: 'Keanekaragaman hayati & ekosistem',
+  air: 'Air, laut & pesisir',
+};
+
+const kh = (g, l, ket, nama, attr, color, lain) => Object.assign({ g, l, ket, svc: KEMENHUT + nama + '/MapServer', sub: 0, url: arc(KEMENHUT + nama + '/MapServer', 0), max: 17, color, attr: 'Kementerian Kehutanan RI: ' + attr, lambat: true }, lain);
+const big = (g, l, ket, nama, sub, attr, color) => ({ g, l, ket, svc: BIG + nama + '/MapServer', sub, url: arc(BIG + nama + '/MapServer', sub), max: 17, color, attr: 'BIG Satu Peta: ' + attr });
+const SDA = 'SUMBER_DAYA_ALAM_DAN_LINGKUNGAN';
+
+const LAYERS = {
+  /* ---------- kawasan & izin ---------- */
+  kawasanbig: big('kawasan', 'Kawasan hutan (BIG, cepat)', 'Penetapan s.d. 2022', 'KEHUTANAN', 0, 'penetapan kawasan hutan', '#2e7d32'),
+  kawasan: kh('kawasan', 'Kawasan hutan 2026', 'Sampai Juni 2026', 'KWSHUTAN_AR_250K', 'kawasan hutan 1:250.000 (Juni 2026)', '#7b1fa2'),
+  pippib: kh('kawasan', 'PIPPIB (penundaan izin baru)', '2026 periode II', 'PIPPIB_AR_250K', 'PIPPIB 2026 II', '#1565c0'),
+  hutanadat: kh('kawasan', 'Hutan adat', 'Januari 2026', 'HUTAN_ADAT_AR_50K', 'hutan adat', '#8d6e63'),
+  zonatn: kh('kawasan', 'Zona taman nasional', 'Peta interaktif 2026', 'ZONA_TN_AR_50K', 'zona taman nasional', '#c62828'),
+  blokkk: kh('kawasan', 'Blok kawasan konservasi', 'Peta interaktif 2026', 'BLOK_KK_AR_50K', 'blok kawasan konservasi', '#ad1457'),
+  wdpa: {
+    g: 'kawasan', l: 'Kawasan lindung dunia (WDPA)', ket: 'Terbaru dari UNEP-WCMC', max: 16, color: '#4a9d5b', attr: 'WDPA: UNEP-WCMC & IUCN',
+    url: (z, x, y, px = 256) => `https://data-gis.unep-wcmc.org/server/rest/services/ProtectedSites/The_World_Database_of_Protected_Areas/MapServer/export?bbox=${bbox(z, x, y)}&bboxSR=3857&imageSR=3857&size=${px},${px}&format=png32&transparent=true&f=image`,
+  },
+
+  /* ---------- tutupan lahan ---------- */
+  pl2025: kh('lahan', 'Penutupan lahan 2025 (Kemenhut)', 'Citra 2025, 1:50.000', 'PL_AR_250K', 'penutupan lahan 2025', '#9ccc65'),
+  s2: {
+    g: 'lahan', l: 'Tutupan lahan Sentinel-2 (10 m)', ket: 'Tahun 2025, global', max: 17, color: '#ef9a9a', ubin: 512,
+    svc: S2, legendaSvc: S2, attr: 'Land cover 2025: Impact Observatory, Microsoft, Esri (CC BY 4.0)',
+    url: (z, x, y, px = 256) => `${S2}/exportImage?bbox=${bbox(z, x, y)}&bboxSR=3857&imageSR=3857&size=${px},${px}&format=png32&f=image&time=${Date.UTC(2025, 0, 1)},${Date.UTC(2025, 11, 31)}`,
+  },
+  deforestasi: kh('lahan', 'Deforestasi 2024–2025', 'Hutan menjadi bukan hutan', 'DEFORESTASI_2024_2025_AR_50K', 'deforestasi 2024-2025', '#d50000'),
+  reforestasi: kh('lahan', 'Reforestasi 2024–2025', 'Bukan hutan menjadi hutan', 'REFORESTASI_2024_2025_AR_50K', 'reforestasi 2024-2025', '#00897b'),
+  kritis: kh('lahan', 'Lahan kritis', 'Peta interaktif 2026', 'LAHAN_KRITIS_AR_50K', 'lahan kritis', '#ff8f00'),
+  loss: { g: 'lahan', l: 'Kehilangan tutupan pohon (sejak 2001)', ket: 'Global Forest Watch', url: xyz(GFW + 'umd_tree_cover_loss/latest/dynamic/{z}/{x}/{y}.png'), decode: decodeLoss, max: 12, color: '#dc6699', attr: 'Tree cover loss: Hansen/UMD/Google/USGS/NASA (GFW)' },
+  primer: { g: 'lahan', l: 'Hutan primer 2001', ket: 'Global Forest Watch', url: xyz(GFW + 'umd_regional_primary_forest_2001/latest/dynamic/{z}/{x}/{y}.png'), decode: decodeForest, max: 12, color: '#3a7d44', attr: 'Primary forest: UMD/GLAD (GFW)' },
+
+  /* ---------- api ---------- */
+  karhutla2025: kh('api', 'Bekas kebakaran hutan & lahan 2025', 'Tahun 2025', 'Areal_Kebakaran_Hutan_dan_Lahan_2025', 'areal karhutla 2025', '#e64a19'),
+  karhutlakini: kh('api', 'Bekas kebakaran periode berjalan', '2026, diperbarui berkala', 'Areal_Kebakaran_Hutan_dan_Lahan_Periode_Berjalan', 'areal karhutla periode berjalan', '#ff6d00', { url: arc(KEMENHUT + 'Areal_Kebakaran_Hutan_dan_Lahan_Periode_Berjalan/MapServer', 0, harian) }),
+  hotspot: kh('api', 'Titik panas di kawasan hutan', 'Januari–Juni 2026', 'SEBARAN_HOTSPOT_KAWASAN_HUTAN_BULANAN', 'sebaran hotspot Jan-Jun 2026', '#f4511e'),
+  viirs: { g: 'api', l: 'Titik panas terbaru (satelit VIIRS)', ket: 'Harian, NASA', max: 17, color: '#ff1744', attr: 'Thermal anomalies VIIRS NOAA-20: NASA GIBS', url: wms('https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi', 'VIIRS_NOAA20_Thermal_Anomalies_375m_All', harian) },
+  rawanapi: kh('api', 'Kerawanan kebakaran', 'Peta interaktif 2026', 'RAWAN_KARHUTLA_AR_250K', 'rawan karhutla', '#ffb300'),
+
+  /* ---------- kehati & ekosistem ---------- */
+  satwa: kh('kehati', 'Sebaran satwa dilindungi', 'Ditjen KSDAE', 'SATWA_DILINDUNGI_AR_250K', 'sebaran satwa dilindungi', '#6a1b9a'),
+  mangrove: big('kehati', 'Mangrove 1:25.000', 'Data s.d. 2021', SDA, 57, 'mangrove', '#00695c'),
+  gambutfungsi: big('kehati', 'Fungsi ekosistem gambut', '1:50.000', SDA, 48, 'fungsi ekosistem gambut', '#5c6bc0'),
+  gambut: { g: 'kehati', l: 'Lahan gambut', ket: 'Global Forest Watch', url: xyz(GFW + 'gfw_peatlands/latest/dynamic/{z}/{x}/{y}.png'), max: 12, color: '#6f74b0', attr: 'Peatlands: GFW' },
+  karst: big('kehati', 'Bentang alam karst', 'BIG Satu Peta', SDA, 23, 'kawasan bentang alam karst', '#a1887f'),
+  gbif: { g: 'kehati', l: 'Kepadatan catatan spesies (GBIF)', ket: 'Diperbarui terus', url: xyz('https://api.gbif.org/v2/map/occurrence/density/{z}/{x}/{y}@1x.png?style=classic.poly&bin=hex&hexPerTile=40&srs=EPSG:3857'), max: 14, color: '#e8a020', attr: 'Occurrence density: GBIF.org' },
+
+  /* ---------- air, laut, pesisir ---------- */
+  das: kh('air', 'Daerah aliran sungai (DAS)', 'Maret 2025', 'DAS_AR_50K', 'DAS', '#0277bd'),
+  karang: big('air', 'Terumbu karang & lamun 1:50.000', 'COREMAP CTI', SDA, 41, 'terumbu karang', '#ff7043'),
+  atlaskarang: { g: 'air', l: 'Terumbu karang (Allen Coral Atlas)', ket: 'Zona geomorfik, global', max: 16, color: '#26a69a', ubin: 512, attr: 'Allen Coral Atlas (CC BY 4.0)', url: wms('https://allencoralatlas.org/geoserver/ows', 'coral-atlas:geomorphic_data_verbose') },
+  batimetri: { g: 'air', l: 'Kedalaman laut (GEBCO)', ket: 'Grid GEBCO terbaru', max: 12, color: '#3f7fbf', ubin: 512, attr: 'Bathymetry: GEBCO Compilation Group', url: wms('https://wms.gebco.net/mapserv', 'GEBCO_LATEST') },
+  rambu: { g: 'air', l: 'Rambu laut (OpenSeaMap)', ket: 'OpenSeaMap', url: xyz('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png'), max: 18, color: '#2b6cb0', attr: '© OpenSeaMap contributors' },
+};
+Object.values(LAYERS).forEach(d => { if (d.svc && !d.ubin) d.ubin = 512; });
+
+/* Warna per kelas, dibaca dari legenda layanan resmi. Dipakai di daftar layer dan di Layout Peta. */
+const KELAS = /*KELAS*/{"kawasan":[["#ad3fff","Kawasan Konservasi"],["#ad3fff","Kawasan Konservasi Laut"],["#02ad00","Hutan Lindung"],["#ffff00","Hutan Produksi Tetap"],["#8af200","Hutan Produksi Terbatas"],["#ff5eff","Hutan Produksi yang dapat di Konversi"],["#ffffff","Area Penggunaan Lain"],["#00c5ff","Tubuh Air"],["#ff0000","Tidak Terdefinisi"]],"pippib":[["#ff7f7f","PIPPIB GAMBUT"],["#00a884","PIPPIB KAWASAN"],["#00a884","PIPPIB PRIMER"]],"pl2025":[["#60e663","Hutan Lahan Kering Primer"],["#72ff00","Hutan Lahan Kering Sekunder"],["#60e663","Hutan Rawa Primer"],["#72ff00","Hutan Rawa Sekunder"],["#8ea704","Hutan Mangrove Primer"],["#c1a700","Hutan Mangrove Sekunder"],["#ebc0a7","Semak/Belukar"],["#ebc0a7","Semak/Belukar Rawa"],["#d5ff02","Savana"],["#d3e598","Hutan Tanaman Industri ( HTI )"],["#e5d298","Perkebunan"],["#f6fea7","Pertanian Lahan Kering"],["#edf500","Pertanian Lahan Kering Bercampur dgn Semak"],["#728ea7","Transmigrasi; Transmigrasi"],["#a8d5ff","Sawah"],["#7cf4f4","Tambak"],["#d50073","Tanah Terbuka"],["#a70400","Pertambangan"],["#4e4e4e","Permukiman"],["#d4fcf7","Tubuh Air"],["#d60073","Pelabuhan Udara/Laut"],["#98e5e5","Rawa; rawa"],["#d1d1d1","Awan"]],"kritis":[["#4f0000","Tidak Kritis"],["#a85200","Potensial Kritis"],["#cd8966","Agak Kritis"],["#f5ca7a","Kritis"],["#ffffbe","Sangat Kritis"]],"rawanapi":[["#0000ff","Rendah"],["#00ff00","Sedang"],["#ffff00","Tinggi"],["#ff0000","Sangat Tinggi"]],"zonatn":[["#ff0000","Inti"],["#e7e200","Rimba"],["#005ce6","Perlindungan Bahari"],["#94c800","Pemanfaatan"],["#00ffff","Rehabilitasi"],["#6600cc","Religi, Budaya dan Sejarah"],["#993300","Tradisional"],["#969696","Khusus"]],"blokkk":[["#969696","Khusus"],["#e7e200","Koleksi"],["#94c800","Pemanfaatan"],["#ff0000","Perlindungan / Inti"],["#005ce6","Perlindungan Bahari"],["#00ffff","Rehabilitasi"],["#6600cc","Religi"],["#993300","Tradisional"]],"mangrove":[["#ff00c5","Mangrove Lebat"],["#55ff00","Mangrove Sedang"],["#ffff00","Mangrove Jarang"]],"gambutfungsi":[["#37a800","Fungsi Lindung E.G."],["#ffff74","Fungsi Budidaya E.G."]],"karst":[["#d8b374","Level 1, delineasi sebaran batugamping"],["#9f7461","Level 2, delineasi KBAK hasil penyelidikan"],["#9a9361","Level 3, delineasi KBAK hasil verifikasi"],["#d38274","Level 3, delineasi KBAK hasil verifikasi, Rekomendasi tidak ditetapkan"],["#d39774","Level 4, delineasi KBAK yang telah ditetapkan"]],"s2":[["#1a5bab","Water"],["#358221","Trees"],["#87d19e","Flooded Vegetation"],["#ffdb5c","Crops"],["#ed022a","Built Area"],["#ede9e4","Bare Ground"],["#f2faff","Snow/Ice"],["#c8c8c8","Clouds"],["#efcfa8","Rangeland"]]}/*AKHIR*/;
+Object.keys(KELAS).forEach(id => { if (LAYERS[id]) LAYERS[id].kelas = KELAS[id]; });
+
+/* ---------- tampil di peta Leaflet ---------- */
+function ubinLayer(L, d, opacity) {
+  const px = d.ubin || 256;
+  const Lapis = L.GridLayer.extend({
+    createTile(c, done) {
+      // Ubin 512 px pada zoom peta z mencakup wilayah ubin XYZ zoom z-1.
+      const z = px === 512 ? c.z - 1 : c.z, url = d.url(z, c.x, c.y, px);
+      const img = new Image(); img.crossOrigin = 'anonymous'; img.alt = '';
+      if (!d.decode) { img.onload = () => done(null, img); img.onerror = () => done(new Error('gagal dimuat'), img); img.src = url; return img; }
+      const cv = document.createElement('canvas'); cv.width = cv.height = px;
+      img.onload = () => {
+        const g = cv.getContext('2d'); g.drawImage(img, 0, 0, px, px);
+        const data = g.getImageData(0, 0, px, px); d.decode(data.data, z); g.putImageData(data, 0, 0); done(null, cv);
+      };
+      img.onerror = () => done(new Error('gagal dimuat'), cv); img.src = url; return cv;
+    },
+  });
+  return new Lapis({ pane: 'tematik', opacity, tileSize: px, minZoom: px === 512 ? 1 : 0, maxNativeZoom: d.max + (px === 512 ? 1 : 0), maxZoom: 23, attribution: d.attr, updateWhenZooming: false, updateWhenIdle: true, keepBuffer: 1 });
+}
+
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+const CSS = `
+.tm { position: fixed; left: 0; right: 0; bottom: 0; margin: 0 auto; max-width: 520px; max-height: 68vh; z-index: 3000; display: flex; flex-direction: column;
+  background: var(--surface, #fff); color: var(--fg, #15211c); border: 1px solid var(--line, #d5ddd8); border-radius: 16px 16px 0 0; box-shadow: 0 -6px 24px rgba(0,0,0,.35); font-size: 14px; }
+.tm[hidden] { display: none; }
+.tm-kepala { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line, #d5ddd8); }
+.tm-kepala b { flex: 1; font-size: 16px; }
+.tm button { font: inherit; color: inherit; background: var(--surface-2, #eef2ef); border: 1px solid var(--line, #d5ddd8); border-radius: 10px; padding: 8px 12px; cursor: pointer; }
+.tm-isi { overflow: auto; padding: 6px 14px calc(14px + env(safe-area-inset-bottom)); -webkit-overflow-scrolling: touch; }
+.tm h3 { margin: 12px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #5c6b63); }
+.tm-baris { border-top: 1px solid var(--line, #d5ddd8); padding: 7px 0; }
+.tm-baris label { display: flex; gap: 10px; align-items: center; cursor: pointer; }
+.tm-baris input[type=checkbox] { width: 20px; height: 20px; flex: none; accent-color: var(--accent, #1f6f50); }
+.tm-baris .w { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.tm-baris .n { flex: 1; min-width: 0; line-height: 1.25; }
+.tm-baris small { display: block; color: var(--muted, #5c6b63); font-size: 12px; }
+.tm-atur { margin: 6px 0 0 30px; }
+.tm-atur input[type=range] { width: 100%; accent-color: var(--accent, #1f6f50); }
+.tm-atur details summary { cursor: pointer; font-size: 12px; color: var(--muted, #5c6b63); }
+.tm-kls { display: flex; gap: 6px; align-items: center; font-size: 12px; padding: 1px 0; }
+.tm-kls i { width: 14px; height: 10px; border-radius: 2px; flex: none; border: 1px solid rgba(0,0,0,.25); }
+.tm-st { font-size: 12px; color: var(--muted, #5c6b63); }
+.tm-st.galat { color: var(--bad, #b3372f); }
+.tm-aksi { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.tm-aksi button { flex: 1; }
+.tm-hasil { background: var(--surface-2, #eef2ef); border-radius: 10px; padding: 8px 10px; margin-top: 8px; font-size: 13px; }
+.tm-hasil h4 { margin: 6px 0 2px; font-size: 13px; }
+.tm-hasil div { overflow-wrap: anywhere; }
+`;
+
+// Kolom teknis disembunyikan; singkatan kolom yang sering muncul diberi nama yang terbaca.
+const BUANG = /^(objectid|object_?id|shape|globalid|fid|orig_fid|st_|id$)|objectid|shape[._]|^fid_|^(metadata|srs_?id|fcode|lcode|kode_?prov|kodezona)$/i;
+const NAMA = { nkws: 'Nama kawasan', namobj: 'Nama', nprov: 'Provinsi', nupt: 'Pengelola', fgskws: 'Fungsi', remark: 'Catatan', nosktap: 'Nomor SK', nosksah: 'Nomor SK', noskpnjk: 'Nomor SK', tglsktap: 'Tanggal SK', tsksah: 'Tanggal SK', tglskpnjk: 'Tanggal SK', lzona: 'Luas zona (ha)', wadmpr: 'Provinsi', wadmkk: 'Kabupaten/kota', keterangan: 'Keterangan' };
+
+function pasang(L, map, opsi) {
+  const kunci = 'layer-tematik:' + (opsi && opsi.app || 'app');
+  let aktif = {};
+  try { aktif = JSON.parse(localStorage.getItem(kunci) || '{}') || {}; } catch (e) { aktif = {}; }
+  const lapis = {}, status = {};
+  if (!map.getPane('tematik')) { const p = map.createPane('tematik'); p.style.zIndex = 250; p.style.pointerEvents = 'none'; }
+  const style = document.createElement('style'); style.textContent = CSS; document.head.appendChild(style);
+  const el = document.createElement('div'); el.className = 'tm'; el.hidden = true; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Layer tematik');
+  el.innerHTML = '<div class="tm-kepala"><b>Layer tematik</b><button type="button" data-a="tutup">Tutup</button></div><div class="tm-isi"></div>';
+  document.body.appendChild(el);
+  const isi = el.querySelector('.tm-isi');
+  let penanda = null, hasil = '';
+
+  const simpan = () => { try { localStorage.setItem(kunci, JSON.stringify(aktif)); } catch (e) {} };
+  const tulisStatus = id => {
+    const s = el.querySelector(`[data-st="${id}"]`); if (!s) return;
+    const st = status[id] || {};
+    s.textContent = st.muat ? (LAYERS[id].lambat ? 'memuat… server ini bisa lambat (sampai 1 menit)' : 'memuat…') : st.galat ? (navigator.onLine ? 'sebagian gagal dimuat; geser atau perbesar peta untuk mencoba lagi' : 'tanpa internet: hanya bagian yang pernah tampil') : '';
+    s.className = 'tm-st' + (st.galat && !st.muat ? ' galat' : '');
+  };
+  function nyalakan(id) {
+    if (lapis[id] || !LAYERS[id]) return;
+    const l = ubinLayer(L, LAYERS[id], aktif[id]);
+    l.on('loading', () => { status[id] = { muat: true }; tulisStatus(id); });
+    l.on('tileerror', () => { (status[id] || (status[id] = {})).galat = true; tulisStatus(id); });
+    l.on('load', () => { (status[id] || (status[id] = {})).muat = false; tulisStatus(id); });
+    lapis[id] = l.addTo(map);
+  }
+  function matikan(id) { if (lapis[id]) { map.removeLayer(lapis[id]); delete lapis[id]; } delete status[id]; }
+
+  function baris(id) {
+    const d = LAYERS[id], on = !!aktif[id];
+    const kelas = d.kelas && d.kelas.length ? `<details><summary>Arti warna (${d.kelas.length})</summary>${d.kelas.map(([c, n]) => `<div class="tm-kls"><i style="background:${c}"></i>${esc(n)}</div>`).join('')}</details>` : '';
+    return `<div class="tm-baris"><label><input type="checkbox" data-id="${id}"${on ? ' checked' : ''}><span class="w" style="background:${d.color}"></span><span class="n">${esc(d.l)}<small>${esc(d.ket)}</small></span></label>${on ? `<div class="tm-atur"><input type="range" min="0.2" max="1" step="0.1" value="${aktif[id]}" data-pekat="${id}" aria-label="Kepekatan ${esc(d.l)}">${kelas}<div data-st="${id}" class="tm-st"></div></div>` : ''}</div>`;
+  }
+  function susun() {
+    const y = isi.scrollTop;
+    const n = Object.keys(aktif).length;
+    isi.innerHTML = `<div class="tm-aksi"><button type="button" data-a="cek"${n ? '' : ' disabled'}>Cek data di tengah peta</button><button type="button" data-a="mati"${n ? '' : ' disabled'}>Matikan semua</button></div>${hasil}` +
+      Object.entries(GRUP).map(([g, judul]) => `<h3>${esc(judul)}</h3>` + Object.keys(LAYERS).filter(id => LAYERS[id].g === g).map(baris).join('')).join('') +
+      '<p class="tm-st">Butuh internet. Sumber dan tahun data tertulis di tiap layer; periksa kembali ke instansinya sebelum dipakai untuk keputusan resmi.</p>';
+    Object.keys(aktif).forEach(tulisStatus);
+    isi.scrollTop = y;
+  }
+
+  function hapusPenanda() { if (penanda) { map.removeLayer(penanda); penanda = null; } }
+  async function cek() {
+    const c = map.getCenter(), b = map.getBounds(), s = map.getSize();
+    hapusPenanda(); penanda = L.circleMarker(c, { radius: 9, color: '#fff', weight: 3, fillColor: '#d50000', fillOpacity: 0.9 }).addTo(map);
+    const ids = Object.keys(aktif).filter(id => LAYERS[id].svc && LAYERS[id].sub !== undefined);
+    const bagian = {};
+    const tampil = () => { hasil = `<div class="tm-hasil"><b>Di titik ${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}</b>${ids.map(id => `<h4>${esc(LAYERS[id].l)}</h4>${bagian[id] || `<div class="tm-st">${LAYERS[id].lambat ? 'memeriksa… server Kementerian Kehutanan bisa butuh 1–2 menit' : 'memeriksa…'}</div>`}`).join('')}${ids.length ? '' : '<div>Layer yang aktif tidak menyediakan data titik; nyalakan layer Kemenhut atau BIG.</div>'}</div>`; susun(); };
+    tampil();
+    await Promise.all(ids.map(async id => {
+      const d = LAYERS[id], ctl = new AbortController(), t = setTimeout(() => ctl.abort(), d.lambat ? 120000 : 45000);
+      const q = new URLSearchParams({ f: 'json', geometry: `${c.lng},${c.lat}`, geometryType: 'esriGeometryPoint', sr: '4326', layers: 'all:' + d.sub, tolerance: '6', mapExtent: `${b.getWest()},${b.getSouth()},${b.getEast()},${b.getNorth()}`, imageDisplay: `${s.x},${s.y},96`, returnGeometry: 'false' });
+      try {
+        const j = await (await fetch(`${d.svc}/identify?${q}`, { signal: ctl.signal })).json();
+        if (j.error) throw new Error(j.error.message);
+        const res = (j.results || []).slice(0, 3);
+        bagian[id] = res.length ? res.map(r => Object.entries(r.attributes || {}).filter(([k, v]) => !BUANG.test(k) && v != null && !['', ' ', '-', 'Null', '0'].includes(String(v))).slice(0, 10).map(([k, v]) => `<div><b>${esc(NAMA[k.toLowerCase()] || k)}</b>: ${esc(v)}</div>`).join('')).join('<hr>') : '<div class="tm-st">Tidak ada data di titik ini.</div>';
+      } catch (e) { bagian[id] = '<div class="tm-st galat">Server belum menjawab (sedang lambat). Tekan "Cek data" lagi beberapa saat.</div>'; }
+      clearTimeout(t); tampil();
+    }));
+  }
+
+  el.addEventListener('change', ev => {
+    const t = ev.target;
+    if (t.dataset.id) { if (t.checked) { aktif[t.dataset.id] = 0.7; nyalakan(t.dataset.id); } else { delete aktif[t.dataset.id]; matikan(t.dataset.id); } hasil = ''; hapusPenanda(); simpan(); susun(); }
+    else if (t.dataset.pekat) { aktif[t.dataset.pekat] = +t.value; if (lapis[t.dataset.pekat]) lapis[t.dataset.pekat].setOpacity(+t.value); simpan(); }
+  });
+  el.addEventListener('click', ev => {
+    ev.stopPropagation();
+    const b = ev.target.closest('[data-a]'); if (!b) return;
+    if (b.dataset.a === 'tutup') tutup();
+    else if (b.dataset.a === 'mati') { Object.keys(aktif).forEach(matikan); aktif = {}; hasil = ''; hapusPenanda(); simpan(); susun(); }
+    else if (b.dataset.a === 'cek') cek();
+  });
+  function tutup() { el.hidden = true; hasil = ''; hapusPenanda(); }
+  Object.keys(aktif).forEach(id => { if (LAYERS[id]) nyalakan(id); else delete aktif[id]; });
+
+  return { buka() { el.hidden = false; susun(); }, tutup, aktif: () => Object.assign({}, aktif) };
+}
+
+window.LayerTematik = { LAYERS, GRUP, pasang };
+})();

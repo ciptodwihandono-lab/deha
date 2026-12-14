@@ -5,7 +5,7 @@ const CACHE = 'kehati-app';
 const TILES = 'kehati-tiles';
 const AI_CACHE = 'kehati-ai-3.8.1';
 const TILE_MAX = 6000;
-const FILES = ['./index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './vendor/leaflet.js', './vendor/leaflet.css', './vendor/navtools.js', './vendor/pdf.min.js', './vendor/pdf.worker.min.js', './vendor/geotiff.js', './vendor/proj4.js', './vendor/sql-wasm.js', './vendor/sql-wasm.wasm', './layout-peta.js', './peta-dunia.html', './peta-3d.html'];
+const FILES = ['./index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './vendor/leaflet.js', './vendor/leaflet.css', './vendor/navtools.js', './vendor/pdf.min.js', './vendor/pdf.worker.min.js', './vendor/geotiff.js', './vendor/proj4.js', './vendor/sql-wasm.js', './vendor/sql-wasm.wasm', './layer-tematik.js', './layout-peta.js', './peta-dunia.html', './peta-3d.html'];
 const SCOPE = self.registration.scope;
 const INDEX = new URL('./index.html', SCOPE).href;
 const OWN = new Set(FILES.map((f) => new URL(f, SCOPE).href));
@@ -14,7 +14,7 @@ const DATA = 'kehati-data';
 const MODEL = 'kehati-model';
 const MODEL_DIR = new URL('./model/', SCOPE).href;
 const DATA_DIR = new URL('./data/', SCOPE).href;
-const TILE_HOSTS = ['server.arcgisonline.com', 'clarity.maptiles.arcgis.com', 'tile.openstreetmap.org'];
+const TILE_HOSTS = ['server.arcgisonline.com', 'clarity.maptiles.arcgis.com', 'geoportal.planologi.kehutanan.go.id', 'kspservices.big.go.id', 'ic.imagery1.arcgis.com', 'gibs.earthdata.nasa.gov', 'wms.gebco.net', 'allencoralatlas.org', 'tiles.globalforestwatch.org', 'data-gis.unep-wcmc.org', 'api.gbif.org', 'tiles.openseamap.org', 'tile.openstreetmap.org'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
@@ -43,12 +43,15 @@ async function trimTiles() {
   if (trimming) return; trimming = true;
   try { const c = await caches.open(TILES); const keys = await c.keys(); for (let i = 0; i < keys.length - TILE_MAX; i++) await c.delete(keys[i]); } finally { trimming = false; }
 }
+// Hanya gambar yang disimpan (jawaban data titik dan pesan galat tidak). Alamat bertanda segar=1
+// (titik panas dan kebakaran terkini) diambil baru dulu; simpanan dipakai hanya saat tanpa sinyal.
 async function tile(req) {
   const c = await caches.open(TILES);
   const hit = await c.match(req.url);
-  if (hit) return hit;
-  const res = await fetch(req);
-  if (res.ok && res.type !== 'opaque') c.put(req.url, res.clone()).then(() => { if (Math.random() < 0.05) trimTiles(); });
+  if (hit && !req.url.includes('segar=1')) return hit;
+  let res;
+  try { res = await fetch(req); } catch (err) { if (hit) return hit; throw err; }
+  if (res.ok && res.type !== 'opaque' && /^image\//.test(res.headers.get('content-type') || '')) c.put(req.url, res.clone()).then(() => { if (Math.random() < 0.05) trimTiles(); });
   return res;
 }
 async function aiFile(req, key, name = AI_CACHE) {

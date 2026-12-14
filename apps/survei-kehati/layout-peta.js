@@ -434,6 +434,9 @@ function legendItems(map) {
   const items = allLayers().filter(l => !l.hide && inFrame(l, map)).map(l => ({ name: l.name, l }));
   Object.entries(overlayDefs()).forEach(([id, d]) => {
     if (!CFG.over[id]) return;
+    // Legenda resmi layanan (gambar per kelas) diambil sekali; kotak legenda digambar ulang setelah tiba.
+    if (!d.kelas && d.muatLegenda && !d.legenda && !d.menungguLegenda) { d.menungguLegenda = true; d.muatLegenda().then(ok => { if (ok && ui) redraw(); }); }
+    if (!d.kelas && d.legenda && d.legenda.length) { items.push({ name: d.l, judul: true }); d.legenda.forEach(([img, name]) => items.push({ name, gambar: img })); return; }
     if (!d.kelas) { items.push({ name: d.l, overlay: d }); return; }
     items.push({ name: d.l, judul: true });
     d.kelas.forEach(([color, name]) => items.push({ name, overlay: { color } }));
@@ -486,7 +489,8 @@ function drawBox(ctx, ppm, pg, id, b, stats) {
     items.forEach((it, i) => {
       const x = b.x + pad + Math.floor(i / rows) * cw, y = top + (i % rows) * fs * 1.75 + fs * 0.85, sw = fs * 1.9;
       if (it.judul) { text(ctx, ppm, ellip(ctx, ppm, it.name, fs, cw - 2 * k, true), x, y, fs, { bold: true }); return; }
-      if (it.overlay) rect(ctx, ppm, x, y - fs * 0.55, sw, fs * 1.1, it.overlay.color);
+      if (it.gambar) { if (it.gambar.naturalWidth) ctx.drawImage(it.gambar, (x + (sw - fs * 1.3) / 2) * ppm, (y - fs * 0.65) * ppm, fs * 1.3 * ppm, fs * 1.3 * ppm); }
+      else if (it.overlay) rect(ctx, ppm, x, y - fs * 0.55, sw, fs * 1.1, it.overlay.color);
       else {
         const l = it.l;
         if (l.kind === 'point') marker(ctx, ppm, x + sw / 2, y, fs * 0.55, l.shape, l.color, '#fff', 0.2 * k);
@@ -752,7 +756,9 @@ function renderLists() {
       <select data-l="${l.kind === 'point' ? 'size' : 'width'}" aria-label="Ukuran">${(l.kind === 'point' ? [[0.9, 'Kecil'], [1.4, 'Sedang'], [2.2, 'Besar']] : [[0.3, 'Tipis'], [0.6, 'Sedang'], [1.2, 'Tebal']]).map(([v, t]) => `<option value="${v}"${(l.kind === 'point' ? l.size || 1.4 : l.width || 0.6) === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div></div>`).join('') || '<p class="lp-hint">Belum ada data.</p>';
   const barisOver = ([id, d]) => `<div class="lp-row"><label class="lp-check grow"><input type="checkbox" data-o="${id}"${CFG.over[id] ? ' checked' : ''}>${esc(d.l)}${d.ket ? ` <small>(${esc(d.ket)})</small>` : ''}</label>${CFG.over[id] ? `<input type="range" data-oa="${id}" min="0.2" max="1" step="0.1" value="${CFG.over[id]}" aria-label="Kepekatan" style="width:90px">` : ''}${OVERLAYS[id] ? '' : `<button type="button" data-a="delserver" data-id="${id}">✕</button>`}</div>`;
   const semua = Object.entries(overlayDefs()), grup = (window.LayerTematik || { GRUP: {} }).GRUP;
-  ui.querySelector('#lpOver').innerHTML = Object.entries(grup).map(([g, judul]) => `<div class="lp-grup"><small><b>${esc(judul)}</b></small></div>` + semua.filter(([, d]) => d.g === g).map(barisOver).join('')).join('') + semua.filter(([, d]) => !d.g).map(barisOver).join('');
+  ui.querySelector('#lpOver').innerHTML = Object.entries(grup).map(([g, judul]) => `<div class="lp-grup"><small><b>${esc(judul)}</b></small></div>` + semua.filter(([, d]) => d.g === g).map(barisOver).join('')).join('') +
+    (semua.some(([id, d]) => d.g === 'katalog' && CFG.over[id]) ? '<div class="lp-grup"><small><b>Dari daftar lengkap</b></small></div>' + semua.filter(([id, d]) => d.g === 'katalog' && CFG.over[id]).map(barisOver).join('') : '') +
+    semua.filter(([, d]) => !d.g).map(barisOver).join('');
 }
 /* ---------- pratinjau ---------- */
 let ppmView = 3;

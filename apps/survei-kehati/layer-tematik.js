@@ -99,6 +99,42 @@ Object.values(LAYERS).forEach(d => { if (d.svc && !d.ubin) d.ubin = 512; });
 const KELAS = /*KELAS*/{"kawasan":[["#ad3fff","Kawasan Konservasi"],["#ad3fff","Kawasan Konservasi Laut"],["#02ad00","Hutan Lindung"],["#ffff00","Hutan Produksi Tetap"],["#8af200","Hutan Produksi Terbatas"],["#ff5eff","Hutan Produksi yang dapat di Konversi"],["#ffffff","Area Penggunaan Lain"],["#00c5ff","Tubuh Air"],["#ff0000","Tidak Terdefinisi"]],"pippib":[["#ff7f7f","PIPPIB GAMBUT"],["#00a884","PIPPIB KAWASAN"],["#00a884","PIPPIB PRIMER"]],"pl2025":[["#60e663","Hutan Lahan Kering Primer"],["#72ff00","Hutan Lahan Kering Sekunder"],["#60e663","Hutan Rawa Primer"],["#72ff00","Hutan Rawa Sekunder"],["#8ea704","Hutan Mangrove Primer"],["#c1a700","Hutan Mangrove Sekunder"],["#ebc0a7","Semak/Belukar"],["#ebc0a7","Semak/Belukar Rawa"],["#d5ff02","Savana"],["#d3e598","Hutan Tanaman Industri ( HTI )"],["#e5d298","Perkebunan"],["#f6fea7","Pertanian Lahan Kering"],["#edf500","Pertanian Lahan Kering Bercampur dgn Semak"],["#728ea7","Transmigrasi; Transmigrasi"],["#a8d5ff","Sawah"],["#7cf4f4","Tambak"],["#d50073","Tanah Terbuka"],["#a70400","Pertambangan"],["#4e4e4e","Permukiman"],["#d4fcf7","Tubuh Air"],["#d60073","Pelabuhan Udara/Laut"],["#98e5e5","Rawa; rawa"],["#d1d1d1","Awan"]],"kritis":[["#4f0000","Tidak Kritis"],["#a85200","Potensial Kritis"],["#cd8966","Agak Kritis"],["#f5ca7a","Kritis"],["#ffffbe","Sangat Kritis"]],"rawanapi":[["#0000ff","Rendah"],["#00ff00","Sedang"],["#ffff00","Tinggi"],["#ff0000","Sangat Tinggi"]],"zonatn":[["#ff0000","Inti"],["#e7e200","Rimba"],["#005ce6","Perlindungan Bahari"],["#94c800","Pemanfaatan"],["#00ffff","Rehabilitasi"],["#6600cc","Religi, Budaya dan Sejarah"],["#993300","Tradisional"],["#969696","Khusus"]],"blokkk":[["#969696","Khusus"],["#e7e200","Koleksi"],["#94c800","Pemanfaatan"],["#ff0000","Perlindungan / Inti"],["#005ce6","Perlindungan Bahari"],["#00ffff","Rehabilitasi"],["#6600cc","Religi"],["#993300","Tradisional"]],"mangrove":[["#ff00c5","Mangrove Lebat"],["#55ff00","Mangrove Sedang"],["#ffff00","Mangrove Jarang"]],"gambutfungsi":[["#37a800","Fungsi Lindung E.G."],["#ffff74","Fungsi Budidaya E.G."]],"karst":[["#d8b374","Level 1, delineasi sebaran batugamping"],["#9f7461","Level 2, delineasi KBAK hasil penyelidikan"],["#9a9361","Level 3, delineasi KBAK hasil verifikasi"],["#d38274","Level 3, delineasi KBAK hasil verifikasi, Rekomendasi tidak ditetapkan"],["#d39774","Level 4, delineasi KBAK yang telah ditetapkan"]],"s2":[["#1a5bab","Water"],["#358221","Trees"],["#87d19e","Flooded Vegetation"],["#ffdb5c","Crops"],["#ed022a","Built Area"],["#ede9e4","Bare Ground"],["#f2faff","Snow/Ice"],["#c8c8c8","Clouds"],["#efcfa8","Rangeland"]]}/*AKHIR*/;
 Object.keys(KELAS).forEach(id => { if (LAYERS[id]) LAYERS[id].kelas = KELAS[id]; });
 
+/* ---------- daftar lengkap (layer-katalog.js) ---------- */
+const BASIS = { k: KEMENHUT, b: BIG, r: 'https://geoservices.big.go.id/rbi/rest/services/' };
+const ASAL = { k: 'Kementerian Kehutanan RI', b: 'BIG Satu Peta', r: 'Rupabumi Indonesia, BIG' };
+const WARNA = { k: '#6a1b9a', b: '#1565c0', r: '#6d4c41' };
+const KATALOG = {};
+(window.KATALOG_LAYER || []).forEach(g => g.item.forEach(([nama, svc, sub, skala]) => {
+  const id = `${g.s}.${svc.replace('/MapServer', '').replace(/\W+/g, '_')}.${String(sub).replace(/,/g, '_')}`;
+  KATALOG[id] = { s: g.s, grup: g.n, nama, svc: BASIS[g.s] + svc, sub, skala };
+}));
+const TOTAL = Object.keys(LAYERS).length + Object.keys(KATALOG).length;
+// Layer dari daftar lengkap baru dimasukkan ke LAYERS saat dinyalakan, supaya panel Layout Peta tidak penuh.
+function daftarkan(id) {
+  const k = KATALOG[id];
+  if (!k || LAYERS[id]) return;
+  LAYERS[id] = { g: 'katalog', l: k.nama, ket: k.grup, svc: k.svc, sub: k.sub, url: arc(k.svc, k.sub), ubin: 512, max: 19, color: WARNA[k.s], attr: ASAL[k.s], lambat: k.s === 'k', skala: k.skala, unsur: k.s === 'r' };
+  if (k.s !== 'r') LAYERS[id].muatLegenda = () => legenda(id);
+}
+
+/* Arti warna dari legenda resmi layanan: gambar kecil per kelas. Satu permintaan per layanan. */
+const simpananLegenda = {};
+function legenda(id) {
+  const d = LAYERS[id];
+  if (d.legenda) return Promise.resolve(true);
+  const p = simpananLegenda[d.svc] || (simpananLegenda[d.svc] = fetch(d.svc + '/legend?f=json').then(r => r.json()).then(j => j.layers || null).catch(() => null)
+    .then(v => { if (!v) delete simpananLegenda[d.svc]; return v; }));
+  return p.then(layers => {
+    const l = layers && layers.find(x => x.layerId === d.sub);
+    if (!l || !l.legend) return false;
+    d.legendaLebih = Math.max(0, l.legend.length - 40);
+    d.legenda = l.legend.slice(0, 40).map(x => { const img = new Image(); img.src = `data:${x.contentType};base64,${x.imageData}`; return [img, x.label || d.l]; });
+    return Promise.all(d.legenda.map(([img]) => img.decode().catch(() => {}))).then(() => true);
+  });
+}
+Object.keys(LAYERS).forEach(id => { const d = LAYERS[id]; if (d.svc && !d.kelas && d.sub !== undefined && !d.legendaSvc) d.muatLegenda = () => legenda(id); });
+// Zoom peta terkecil yang masih di dalam batas skala layer (skala 96 dpi pada zoom 0 = 1:591.657.550).
+const zoomMulai = d => (d.skala ? Math.ceil(Math.log2(591657550 / d.skala)) : 0);
 /* ---------- tampil di peta Leaflet ---------- */
 function ubinLayer(L, d, opacity) {
   const px = d.ubin || 256;
@@ -116,7 +152,7 @@ function ubinLayer(L, d, opacity) {
       img.onerror = () => done(new Error('gagal dimuat'), cv); img.src = url; return cv;
     },
   });
-  return new Lapis({ pane: 'tematik', opacity, tileSize: px, minZoom: px === 512 ? 1 : 0, maxNativeZoom: d.max + (px === 512 ? 1 : 0), maxZoom: 23, attribution: d.attr, updateWhenZooming: false, updateWhenIdle: true, keepBuffer: 1 });
+  return new Lapis({ pane: 'tematik', opacity, tileSize: px, minZoom: Math.max(px === 512 ? 1 : 0, zoomMulai(d)), maxNativeZoom: d.max + (px === 512 ? 1 : 0), maxZoom: 23, attribution: d.attr, updateWhenZooming: false, updateWhenIdle: true, keepBuffer: 1 });
 }
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -148,7 +184,11 @@ const CSS = `
 .tm-hasil { background: var(--surface-2, #eef2ef); border-radius: 10px; padding: 8px 10px; margin-top: 8px; font-size: 13px; }
 .tm-hasil h4 { margin: 6px 0 2px; font-size: 13px; }
 .tm-hasil div { overflow-wrap: anywhere; }
-`;
+.tm input[type=search] { width: 100%; box-sizing: border-box; font: inherit; color: inherit; background: var(--surface-2, #eef2ef); border: 1px solid var(--line, #d5ddd8); border-radius: 10px; padding: 9px 12px; margin-top: 8px; }
+.tm details.tm-grup { border-top: 1px solid var(--line, #d5ddd8); }
+.tm details.tm-grup > summary { cursor: pointer; padding: 11px 0; font-weight: 600; }
+.tm details.tm-grup .tm-baris { padding-left: 8px; }
+.tm-kls img { width: 16px; height: 16px; flex: none; object-fit: contain; background: #fff; border-radius: 2px; }`;
 
 // Kolom teknis disembunyikan; singkatan kolom yang sering muncul diberi nama yang terbaca.
 const BUANG = /^(objectid|object_?id|shape|globalid|fid|orig_fid|st_|id$)|objectid|shape[._]|^fid_|^(metadata|srs_?id|fcode|lcode|kode_?prov|kodezona)$/i;
@@ -170,7 +210,9 @@ function pasang(L, map, opsi) {
   const simpan = () => { try { localStorage.setItem(kunci, JSON.stringify(aktif)); } catch (e) {} };
   const tulisStatus = id => {
     const s = el.querySelector(`[data-st="${id}"]`); if (!s) return;
-    const st = status[id] || {};
+    const st = status[id] || {}, d = LAYERS[id];
+    if (d.skala && map.getZoom() < zoomMulai(d)) { s.textContent = `perbesar peta untuk melihat (tampil mulai skala 1:${d.skala.toLocaleString('id-ID')})`; s.className = 'tm-st'; return; }
+    if (d.unsur && !st.muat && !st.galat) { s.textContent = 'sebagian unsur baru tampil saat peta diperbesar'; s.className = 'tm-st'; return; }
     s.textContent = st.muat ? (LAYERS[id].lambat ? 'memuat… server ini bisa lambat (sampai 1 menit)' : 'memuat…') : st.galat ? (navigator.onLine ? 'sebagian gagal dimuat; geser atau perbesar peta untuk mencoba lagi' : 'tanpa internet: hanya bagian yang pernah tampil') : '';
     s.className = 'tm-st' + (st.galat && !st.muat ? ' galat' : '');
   };
@@ -181,23 +223,64 @@ function pasang(L, map, opsi) {
     l.on('tileerror', () => { (status[id] || (status[id] = {})).galat = true; tulisStatus(id); });
     l.on('load', () => { (status[id] || (status[id] = {})).muat = false; tulisStatus(id); });
     lapis[id] = l.addTo(map);
+    const d = LAYERS[id];
+    if (d.muatLegenda && !d.legenda) d.muatLegenda().then(ok => { if (ok && !el.hidden && aktif[id]) susun(); });
   }
+  map.on('zoomend', () => Object.keys(aktif).forEach(tulisStatus));
   function matikan(id) { if (lapis[id]) { map.removeLayer(lapis[id]); delete lapis[id]; } delete status[id]; }
 
+  let kata = '';
+  const terbuka = new Set();
+  function artiWarna(d) {
+    if (d.kelas && d.kelas.length) return `<details><summary>Arti warna (${d.kelas.length})</summary>${d.kelas.map(([c, n]) => `<div class="tm-kls"><i style="background:${c}"></i>${esc(n)}</div>`).join('')}</details>`;
+    if (d.legenda && d.legenda.length) return `<details><summary>Arti warna (${d.legenda.length + d.legendaLebih})</summary>${d.legenda.map(([img, n]) => `<div class="tm-kls"><img src="${img.src}" alt="">${esc(n)}</div>`).join('')}${d.legendaLebih ? `<div class="tm-kls">+${d.legendaLebih} kelas lain</div>` : ''}</details>`;
+    return '';
+  }
   function baris(id) {
     const d = LAYERS[id], on = !!aktif[id];
-    const kelas = d.kelas && d.kelas.length ? `<details><summary>Arti warna (${d.kelas.length})</summary>${d.kelas.map(([c, n]) => `<div class="tm-kls"><i style="background:${c}"></i>${esc(n)}</div>`).join('')}</details>` : '';
-    return `<div class="tm-baris"><label><input type="checkbox" data-id="${id}"${on ? ' checked' : ''}><span class="w" style="background:${d.color}"></span><span class="n">${esc(d.l)}<small>${esc(d.ket)}</small></span></label>${on ? `<div class="tm-atur"><input type="range" min="0.2" max="1" step="0.1" value="${aktif[id]}" data-pekat="${id}" aria-label="Kepekatan ${esc(d.l)}">${kelas}<div data-st="${id}" class="tm-st"></div></div>` : ''}</div>`;
+    return `<div class="tm-baris"><label><input type="checkbox" data-id="${id}"${on ? ' checked' : ''}><span class="w" style="background:${d.color}"></span><span class="n">${esc(d.l)}<small>${esc(d.ket)}</small></span></label>${on ? `<div class="tm-atur"><input type="range" min="0.2" max="1" step="0.1" value="${aktif[id]}" data-pekat="${id}" aria-label="Kepekatan ${esc(d.l)}">${artiWarna(d)}<div data-st="${id}" class="tm-st"></div></div>` : ''}</div>`;
+  }
+  // Baris ringkas untuk daftar lengkap; pengatur layer yang aktif ada di bagian atas panel.
+  const barisKatalog = (id, denganGrup) => `<div class="tm-baris"><label><input type="checkbox" data-id="${id}"${aktif[id] ? ' checked' : ''}><span class="n">${esc(KATALOG[id].nama)}${denganGrup ? `<small>${esc(KATALOG[id].grup)}</small>` : ''}</span></label></div>`;
+  const semuaGrup = () => (window.KATALOG_LAYER || []).map(g => [g.n, Object.keys(KATALOG).filter(id => KATALOG[id].grup === g.n)]);
+  function daftar() {
+    const cari = kata.toLowerCase().split(/\s+/).filter(Boolean);
+    if (cari.length) {
+      const cocok = s => cari.every(w => s.toLowerCase().includes(w));
+      const pokok = Object.keys(LAYERS).filter(id => LAYERS[id].g !== 'katalog' && cocok(`${LAYERS[id].l} ${LAYERS[id].ket} ${GRUP[LAYERS[id].g]}`));
+      const lain = Object.keys(KATALOG).filter(id => cocok(`${KATALOG[id].nama} ${KATALOG[id].grup}`));
+      return `<h3>${pokok.length + lain.length} layer cocok</h3>` + pokok.map(baris).join('') + lain.slice(0, 80).map(id => barisKatalog(id, true)).join('') +
+        (lain.length > 80 ? `<p class="tm-st">${lain.length - 80} lagi belum ditampilkan; tambah kata pencarian.</p>` : '') +
+        (pokok.length + lain.length ? '' : '<p class="tm-st">Tidak ada yang cocok. Coba kata lain, misalnya jalan, sungai, sawit, banjir.</p>');
+    }
+    const aktifLain = Object.keys(aktif).filter(id => LAYERS[id] && LAYERS[id].g === 'katalog');
+    return (aktifLain.length ? '<h3>Aktif dari daftar lengkap</h3>' + aktifLain.map(baris).join('') : '') +
+      Object.entries(GRUP).map(([g, judul]) => `<h3>${esc(judul)}</h3>` + Object.keys(LAYERS).filter(id => LAYERS[id].g === g).map(baris).join('')).join('') +
+      (Object.keys(KATALOG).length ? `<h3>Daftar lengkap (${Object.keys(KATALOG).length} layer)</h3>` + semuaGrup().map(([n, ids]) => `<details class="tm-grup" data-grup="${esc(n)}"${terbuka.has(n) ? ' open' : ''}><summary>${esc(n)} (${ids.length})</summary><div>${terbuka.has(n) ? ids.map(id => barisKatalog(id)).join('') : ''}</div></details>`).join('') : '');
   }
   function susun() {
     const y = isi.scrollTop;
     const n = Object.keys(aktif).length;
     isi.innerHTML = `<div class="tm-aksi"><button type="button" data-a="cek"${n ? '' : ' disabled'}>Cek data di tengah peta</button><button type="button" data-a="mati"${n ? '' : ' disabled'}>Matikan semua</button></div>${hasil}` +
-      Object.entries(GRUP).map(([g, judul]) => `<h3>${esc(judul)}</h3>` + Object.keys(LAYERS).filter(id => LAYERS[id].g === g).map(baris).join('')).join('') +
-      '<p class="tm-st">Butuh internet. Sumber dan tahun data tertulis di tiap layer; periksa kembali ke instansinya sebelum dipakai untuk keputusan resmi.</p>';
+      `<input type="search" data-cari placeholder="Cari di ${TOTAL} layer: jalan, sawit, banjir…" value="${esc(kata)}" aria-label="Cari layer"><div data-daftar>${daftar()}</div>` +
+      '<p class="tm-st">Butuh internet. Sumber data tertulis di tiap layer; periksa kembali ke instansinya sebelum dipakai untuk keputusan resmi.</p>';
     Object.keys(aktif).forEach(tulisStatus);
     isi.scrollTop = y;
   }
+  el.addEventListener('input', ev => {
+    if (!ev.target.matches('[data-cari]')) return;
+    kata = ev.target.value;
+    el.querySelector('[data-daftar]').innerHTML = daftar();
+    Object.keys(aktif).forEach(tulisStatus);
+  });
+  el.addEventListener('toggle', ev => {
+    const g = ev.target.dataset && ev.target.dataset.grup;
+    if (!g) return;
+    if (!ev.target.open) { terbuka.delete(g); ev.target.lastElementChild.innerHTML = ''; return; }
+    terbuka.add(g);
+    const ids = (semuaGrup().find(x => x[0] === g) || [g, []])[1];
+    ev.target.lastElementChild.innerHTML = ids.map(id => barisKatalog(id)).join('');
+  }, true);
 
   function hapusPenanda() { if (penanda) { map.removeLayer(penanda); penanda = null; } }
   async function cek() {
@@ -222,7 +305,13 @@ function pasang(L, map, opsi) {
 
   el.addEventListener('change', ev => {
     const t = ev.target;
-    if (t.dataset.id) { if (t.checked) { aktif[t.dataset.id] = 0.7; nyalakan(t.dataset.id); } else { delete aktif[t.dataset.id]; matikan(t.dataset.id); } hasil = ''; hapusPenanda(); simpan(); susun(); }
+    if (t.dataset.id) {
+      const id = t.dataset.id, dariDaftar = !!t.closest('details.tm-grup'), dulu = t.getBoundingClientRect().top;
+      if (t.checked) { daftarkan(id); aktif[id] = 0.7; nyalakan(id); } else { delete aktif[id]; matikan(id); }
+      hasil = ''; hapusPenanda(); simpan(); susun();
+      const kini = dariDaftar && el.querySelector(`details.tm-grup input[data-id="${id}"]`);
+      if (kini) isi.scrollTop += kini.getBoundingClientRect().top - dulu;
+    }
     else if (t.dataset.pekat) { aktif[t.dataset.pekat] = +t.value; if (lapis[t.dataset.pekat]) lapis[t.dataset.pekat].setOpacity(+t.value); simpan(); }
   });
   el.addEventListener('click', ev => {
@@ -233,7 +322,7 @@ function pasang(L, map, opsi) {
     else if (b.dataset.a === 'cek') cek();
   });
   function tutup() { el.hidden = true; hasil = ''; hapusPenanda(); }
-  Object.keys(aktif).forEach(id => { if (LAYERS[id]) nyalakan(id); else delete aktif[id]; });
+  Object.keys(aktif).forEach(id => { daftarkan(id); if (LAYERS[id]) nyalakan(id); else delete aktif[id]; });
 
   return { buka() { el.hidden = false; susun(); }, tutup, aktif: () => Object.assign({}, aktif) };
 }

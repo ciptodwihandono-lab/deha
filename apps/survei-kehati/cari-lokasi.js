@@ -11,6 +11,7 @@ style.textContent = `
 .mapcari input { width: 100%; height: 42px; box-sizing: border-box; margin: 0; padding: 0 12px; font: inherit; font-size: 16px; background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
 .mapcari .hasil { margin-top: 6px; max-height: min(48vh, 360px); overflow: auto; background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
 .mapcari .hasil:empty { display: none; }
+.mapcari .hasil a { display: block; padding: 9px 12px; border-top: 1px solid var(--line); color: var(--fg); font-size: 14px; text-decoration: underline; }
 .mapcari .hasil button { display: block; width: 100%; text-align: left; padding: 9px 12px; background: none; border: 0; border-bottom: 1px solid var(--line); color: inherit; font: inherit; font-size: 14px; line-height: 1.3; cursor: pointer; }
 .mapcari small { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .mapcari .grp { padding: 7px 12px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
@@ -41,6 +42,8 @@ function fromUTM(zone, south, E, N) {
 /* Mengenali koordinat yang diketik: "-1.17, 104.37", "1°10'12" LS 104°22' BT", "S1 10.2 E104 22.5", "48M 412345 9870654". */
 function parseCoord(q) {
   q = q.trim(); if (!q) return null;
+  const tautan = window.CariBIG && CariBIG.dariTautan(q);
+  if (tautan) return tautan.pendek ? null : tautan;
   const um = q.match(/^(\d{1,2})\s*([C-HJ-NP-X])?\s+(\d{5,7}(?:[.,]\d+)?)\s*(?:m\s*)?(?:[TE]\b)?[\s,;]+(\d{6,8}(?:[.,]\d+)?)\s*(?:m\s*)?(?:[UN]\b)?$/i);
   if (um) {
     const zone = +um[1], E = +um[3].replace(',', '.'), N = +um[4].replace(',', '.');
@@ -99,6 +102,7 @@ function tampil() {
     html += `<button type="button" data-i="${hits.length - 1}">${esc(h.label)}${h.sub ? `<small>${esc(h.sub)}</small>` : ''}</button>`;
   };
   if (k) tambah({ grp: 'Koordinat', lat: k.lat, lon: k.lon, label: fmtCoord(k.lat, k.lon), sub: 'Ketuk untuk ke titik ini' });
+  else if (window.CariBIG && CariBIG.dariTautan(q)) html += `<div class="ket">${CariBIG.PESAN_PENDEK}</div>`;
   else {
     milikSendiri(ql).forEach(tambah);
     const sudah = online.q === q;
@@ -122,6 +126,7 @@ function tampil() {
     if (!navigator.onLine) html += '<div class="ket">Tanpa sinyal: hanya koordinat dan data Anda sendiri yang bisa dicari.</div>';
     else if (q.length < 3) html += '<div class="ket">Ketik minimal 3 huruf.</div>';
     else if (!sudah) html += `<button type="button" data-online="1">Cari tempat “${esc(q)}”<small>Desa, dusun, kampung, sungai, kota (BIG dan OpenStreetMap)</small></button>`;
+    if (q.length >= 3 && window.CariBIG) html += `<div class="ket">${CariBIG.PESAN_LUAR}</div>` + CariBIG.luar(q).map(([nama, alamat]) => `<a href="${alamat}" target="_blank" rel="noopener">${nama} ↗</a>`).join('');
   }
   list.innerHTML = html;
 }

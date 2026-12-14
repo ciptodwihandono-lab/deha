@@ -178,5 +178,27 @@ async function batas(oid) {
   };
 }
 
-window.CariBIG = { cari, batas };
+/* Tautan Google Maps atau Google Earth yang ditempel: ambil koordinatnya. Tautan pendek (maps.app.goo.gl)
+   tidak memuat koordinat, jadi hanya ditandai supaya pengguna diberi tahu. */
+function dariTautan(s) {
+  s = String(s || '');
+  const u = s.match(/https?:\/\/\S+/i);
+  if (!u || !/google\.|goo\.gl/i.test(u[0])) return null;
+  if (/goo\.gl\//i.test(u[0])) return { pendek: true };
+  let t = u[0].replace(/\+/g, ' ');
+  try { t = decodeURIComponent(t); } catch (e) { /* dipakai apa adanya */ }
+  const a = '(-?\\d+(?:\\.\\d+)?)';
+  // !3d!4d adalah penanda tempatnya; @ hanya tengah layar, jadi dipakai paling akhir.
+  for (const pola of [`!3d${a}!4d${a}`, `[?&](?:q|query|ll|destination)=\\s*${a},\\s*${a}`, `/(?:search|place)/\\s*${a},\\s*${a}`, `@${a},${a}`]) {
+    const m = t.match(new RegExp(pola));
+    if (m && Math.abs(+m[1]) <= 90 && Math.abs(+m[2]) <= 180) return { lat: +m[1], lon: +m[2] };
+  }
+  return { pendek: true };
+}
+/* Pencarian di aplikasi Google sendiri (data mereka tidak boleh disalin ke sini). */
+const luar = q => [['Cari di Google Earth', `https://earth.google.com/web/search/${encodeURIComponent(q)}`], ['Cari di Google Maps', `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`]];
+const PESAN_PENDEK = 'Tautan itu tidak memuat koordinat. Di Google Maps, tekan lama titiknya, salin angka koordinatnya, lalu tempel di sini.';
+const PESAN_LUAR = 'Belum ketemu? Cari di Google, salin koordinat atau tautannya, lalu tempel di kotak ini.';
+
+window.CariBIG = { cari, batas, dariTautan, luar, PESAN_PENDEK, PESAN_LUAR };
 })();

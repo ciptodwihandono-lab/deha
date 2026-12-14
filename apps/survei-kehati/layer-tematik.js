@@ -232,6 +232,10 @@ const CSS = `
 .tm details.tm-grup { border-top: 1px solid var(--line, #d5ddd8); }
 .tm details.tm-grup > summary { cursor: pointer; padding: 11px 0; font-weight: 600; }
 .tm details.tm-grup .tm-baris { padding-left: 8px; }
+.tm-chip { position: absolute; z-index: 1000; top: 64px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 120px); text-align: left; font: inherit; font-size: 12px; line-height: 1.35; cursor: pointer;
+  background: var(--surface, #fff); color: var(--fg, #15211c); border: 1px solid var(--line, #d5ddd8); border-radius: 10px; padding: 6px 10px; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+.tm-chip[hidden] { display: none; }
+.tm-st button { padding: 3px 9px; font-size: 12px; }
 .tm-baru { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
 .tm-baru span { flex: 1; }
 .tm-kls img { width: 16px; height: 16px; flex: none; object-fit: contain; background: #fff; border-radius: 2px; }`;
@@ -254,26 +258,83 @@ function pasang(L, map, opsi) {
   let penanda = null, hasil = '';
 
   const simpan = () => { try { localStorage.setItem(kunci, JSON.stringify(aktif)); } catch (e) {} };
-  const tulisStatus = id => {
-    const s = el.querySelector(`[data-st="${id}"]`); if (!s) return;
+  const ULANG = [20000, 60000, 180000]; // jeda coba lagi otomatis saat server gagal
+  const chip = L.DomUtil.create('button', 'tm-chip', map.getContainer());
+  chip.type = 'button'; chip.hidden = true; L.DomEvent.disableClickPropagation(chip);
+  function pesan(id) {
     const st = status[id] || {}, d = LAYERS[id];
-    if (d.skala && map.getZoom() < zoomMulai(d)) { s.textContent = `perbesar peta untuk melihat (tampil mulai skala 1:${d.skala.toLocaleString('id-ID')})`; s.className = 'tm-st'; return; }
-    if (d.unsur && !st.muat && !st.galat) { s.textContent = 'sebagian unsur baru tampil saat peta diperbesar'; s.className = 'tm-st'; return; }
-    s.textContent = st.muat ? (LAYERS[id].lambat ? 'memuat… server ini bisa lambat (sampai 1 menit)' : 'memuat…') : st.galat ? (navigator.onLine ? 'sebagian gagal dimuat; geser atau perbesar peta untuk mencoba lagi' : 'tanpa internet: hanya bagian yang pernah tampil') : '';
-    s.className = 'tm-st' + (st.galat && !st.muat ? ' galat' : '');
+    if (d.skala && map.getZoom() < zoomMulai(d)) return { teks: `perbesar peta untuk melihat (tampil mulai skala 1:${d.skala.toLocaleString('id-ID')})`, ringkas: 'Perbesar peta' };
+    if (st.muat) return { teks: d.lambat ? 'memuat… server ini bisa lambat (sampai 1 menit)' : 'memuat…', ringkas: st.lama ? 'Masih memuat' : '' };
+    if (st.galat) {
+      if (!navigator.onLine) return { teks: 'tanpa internet: hanya bagian yang pernah tampil', ringkas: 'Tanpa internet', galat: true };
+      return { teks: 'server penyedia sedang gagal menggambar layer ini' + ((st.ulang || 0) < ULANG.length ? '; dicoba lagi otomatis.' : '; coba lagi nanti.'), ringkas: 'Server gagal', galat: true, ulang: true };
+    }
+    if (st.kosong) return { teks: 'tidak ada data di area ini; geser atau perkecil peta', ringkas: 'Tidak ada data di area ini' };
+    if (d.unsur) return { teks: 'sebagian unsur baru tampil saat peta diperbesar', ringkas: '' };
+    return { teks: '', ringkas: '' };
+  }
+  // Keterangan di atas peta, supaya sebabnya terlihat walau panel sudah ditutup.
+  function tulisChip() {
+    const per = new Map();
+    Object.keys(aktif).forEach(id => { if (!LAYERS[id]) return; const r = pesan(id).ringkas; if (r) per.set(r, [...(per.get(r) || []), LAYERS[id].l]); });
+    const isiChip = [...per].map(([r, n]) => `<b>${esc(r)}:</b> ${esc(n.join(', '))}`).join('<br>');
+    if (chip.innerHTML !== isiChip) chip.innerHTML = isiChip;
+    chip.hidden = !isiChip || !el.hidden;
+  }
+  const tulisStatus = id => {
+    tulisChip();
+    const s = el.querySelector(`[data-st="${id}"]`); if (!s) return;
+    const p = pesan(id);
+    s.innerHTML = esc(p.teks) + (p.ulang ? ` <button type="button" data-ulang="${id}">Coba lagi</button>` : '');
+    s.className = 'tm-st' + (p.galat ? ' galat' : '');
   };
+  // Benar bila semua ubin yang sudah dimuat tembus pandang: server menjawab, tetapi tidak ada data di sana.
+  function kosong(l) {
+    const ubin = Object.values(l._tiles || {}).filter(x => x.current).map(x => x.el);
+    if (!ubin.length) return false;
+    const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+    const g = cv.getContext('2d', { willReadFrequently: true });
+    try {
+      return ubin.every(x => {
+        g.clearRect(0, 0, 64, 64); g.drawImage(x, 0, 0, 64, 64);
+        const px = g.getImageData(0, 0, 64, 64).data;
+        for (let i = 3; i < px.length; i += 4) if (px[i]) return false;
+        return true;
+      });
+    } catch (e) { return false; }
+  }
+  function cobaLagi(id, dariPengguna) {
+    const st = status[id]; if (!st || !lapis[id]) return;
+    clearTimeout(st.tUlang); st.tUlang = 0;
+    st.ulang = dariPengguna ? 0 : (st.ulang || 0) + 1;
+    lapis[id].redraw();
+  }
   function nyalakan(id) {
     if (lapis[id] || !LAYERS[id]) return;
     const l = ubinLayer(L, LAYERS[id], aktif[id]);
-    l.on('loading', () => { status[id] = { muat: true }; tulisStatus(id); });
-    l.on('tileerror', () => { (status[id] || (status[id] = {})).galat = true; tulisStatus(id); });
-    l.on('load', () => { (status[id] || (status[id] = {})).muat = false; tulisStatus(id); });
+    const st = status[id] = {};
+    l.on('loading', () => {
+      st.muat = true; st.galat = st.kosong = st.lama = false; clearTimeout(st.tLama);
+      st.tLama = setTimeout(() => { st.lama = true; tulisStatus(id); }, 4000);
+      tulisStatus(id);
+    });
+    l.on('tileerror', () => { st.galat = true; tulisStatus(id); });
+    l.on('load', () => {
+      st.muat = st.lama = false; clearTimeout(st.tLama);
+      if (!st.galat) { st.ulang = 0; st.kosong = kosong(l); }
+      else if (navigator.onLine && !st.tUlang && (st.ulang || 0) < ULANG.length) st.tUlang = setTimeout(() => cobaLagi(id), ULANG[st.ulang || 0]);
+      tulisStatus(id);
+    });
     lapis[id] = l.addTo(map);
     const d = LAYERS[id];
     if (d.muatLegenda && !d.legenda) d.muatLegenda().then(ok => { if (ok && !el.hidden && aktif[id]) susun(); });
   }
   map.on('zoomend', () => Object.keys(aktif).forEach(tulisStatus));
-  function matikan(id) { if (lapis[id]) { map.removeLayer(lapis[id]); delete lapis[id]; } delete status[id]; }
+  function matikan(id) {
+    const st = status[id]; if (st) { clearTimeout(st.tLama); clearTimeout(st.tUlang); }
+    if (lapis[id]) { map.removeLayer(lapis[id]); delete lapis[id]; }
+    delete status[id]; tulisChip();
+  }
 
   let kata = '';
   const terbuka = new Set();
@@ -427,19 +488,22 @@ function pasang(L, map, opsi) {
   });
   el.addEventListener('click', ev => {
     ev.stopPropagation();
+    const u = ev.target.closest('[data-ulang]'); if (u) { cobaLagi(u.dataset.ulang, true); return; }
     const b = ev.target.closest('[data-a]'); if (!b) return;
     if (b.dataset.a === 'tutup') tutup();
     else if (b.dataset.a === 'mati') { Object.keys(aktif).forEach(matikan); aktif = {}; hasil = ''; hapusPenanda(); simpan(); susun(); }
     else if (b.dataset.a === 'cek') cek();
     else if (b.dataset.a === 'periksa') periksa();
   });
-  function tutup() { el.hidden = true; hasil = ''; hapusPenanda(); }
+  function tutup() { el.hidden = true; hasil = ''; hapusPenanda(); tulisChip(); }
+  const buka = () => { el.hidden = false; susun(); tulisChip(); periksaBilaWaktunya(); };
+  chip.addEventListener('click', buka);
   Object.keys(aktif).forEach(id => { daftarkan(id); if (LAYERS[id]) nyalakan(id); else delete aktif[id]; });
 
   // Saat aplikasi dibuka, hanya pemakai layer yang memeriksa; lainnya saat panel dibuka.
   if (Object.keys(aktif).length) setTimeout(periksaBilaWaktunya, 8000);
 
-  return { buka() { el.hidden = false; susun(); periksaBilaWaktunya(); }, tutup, aktif: () => Object.assign({}, aktif), periksa };
+  return { buka, tutup, aktif: () => Object.assign({}, aktif), periksa };
 }
 
 window.LayerTematik = { LAYERS, GRUP, pasang };

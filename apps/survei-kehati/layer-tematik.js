@@ -207,6 +207,14 @@ const CSS = `
 .tm[hidden] { display: none; }
 .tm-kepala { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line, #d5ddd8); }
 .tm-kepala b { flex: 1; font-size: 16px; }
+.tm-kepala { cursor: move; touch-action: none; user-select: none; -webkit-user-select: none; }
+.tm.lepas { right: auto; bottom: auto; margin: 0; width: min(520px, 100%); border-radius: 16px; }
+.tm.kecil { bottom: 190px; width: max-content; max-width: calc(100% - 16px); border-radius: 14px; box-shadow: 0 2px 10px rgba(0,0,0,.35); }
+.tm.kecil.lepas { bottom: auto; width: max-content; }
+.tm.kecil .tm-isi, .tm.kecil [data-a="tembus"] { display: none; }
+.tm.kecil .tm-kepala { padding: 6px 8px 6px 14px; border-bottom: 0; }
+.tm.tembus { background: color-mix(in srgb, var(--surface, #fff) var(--tm-a), transparent); box-shadow: 0 0 0 1px var(--line, #d5ddd8); text-shadow: 0 0 3px var(--surface, #fff), 0 0 6px var(--surface, #fff); }
+.tm.tembus button, .tm.tembus input[type=search], .tm.tembus .tm-hasil { background: color-mix(in srgb, var(--surface-2, #eef2ef) var(--tm-a), transparent); }
 .tm button { font: inherit; color: inherit; background: var(--surface-2, #eef2ef); border: 1px solid var(--line, #d5ddd8); border-radius: 10px; padding: 8px 12px; cursor: pointer; }
 .tm-isi { overflow: auto; padding: 6px 14px calc(14px + env(safe-area-inset-bottom)); -webkit-overflow-scrolling: touch; }
 .tm h3 { margin: 12px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #5c6b63); }
@@ -252,9 +260,52 @@ function pasang(L, map, opsi) {
   if (!map.getPane('tematik')) { const p = map.createPane('tematik'); p.style.zIndex = 250; p.style.pointerEvents = 'none'; }
   const style = document.createElement('style'); style.textContent = CSS; document.head.appendChild(style);
   const el = document.createElement('div'); el.className = 'tm'; el.hidden = true; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Layer tematik');
-  el.innerHTML = '<div class="tm-kepala"><b>Layer tematik</b><button type="button" data-a="tutup">Tutup</button></div><div class="tm-isi"></div>';
+  el.innerHTML = '<div class="tm-kepala"><b>Layer tematik</b><button type="button" data-a="tembus">◐</button><button type="button" data-a="kecil">Kecilkan</button><button type="button" data-a="tutup">Tutup</button></div><div class="tm-isi"></div>';
   document.body.appendChild(el);
-  const isi = el.querySelector('.tm-isi');
+  const isi = el.querySelector('.tm-isi'), kepala = el.querySelector('.tm-kepala');
+
+  // Panel bisa digeser lewat judulnya, dikecilkan, dan dibuat tembus pandang supaya peta tetap terlihat.
+  const TEMBUS = [100, 80, 55], posisi = { buka: null, kecil: null };
+  let tembus = +localStorage.getItem(kunci + ':tembus') || 100, geser = null;
+  const mode = () => el.classList.contains('kecil') ? 'kecil' : 'buka';
+  function letak() {
+    const p = posisi[mode()];
+    el.classList.toggle('lepas', !!p);
+    el.style.left = el.style.top = el.style.maxHeight = '';
+    if (!p) return;
+    const y = Math.max(0, Math.min(p.y, window.innerHeight - kepala.offsetHeight));
+    el.style.left = Math.max(0, Math.min(p.x, window.innerWidth - el.offsetWidth)) + 'px';
+    el.style.top = y + 'px';
+    if (mode() === 'buka') el.style.maxHeight = Math.min(window.innerHeight * 0.68, window.innerHeight - y) + 'px';
+  }
+  function aturKecil(ya) {
+    el.classList.toggle('kecil', ya);
+    const k = el.querySelector('[data-a="kecil"]'), t = el.querySelector('[data-a="tutup"]');
+    k.textContent = ya ? 'Buka' : 'Kecilkan'; t.textContent = ya ? '✕' : 'Tutup'; t.setAttribute('aria-label', 'Tutup');
+    letak();
+  }
+  function aturTembus(v) {
+    tembus = v;
+    el.style.setProperty('--tm-a', v + '%'); el.classList.toggle('tembus', v < 100);
+    const b = el.querySelector('[data-a="tembus"]'), ket = `Tembus pandang (sekarang ${100 - v}%)`;
+    b.title = ket; b.setAttribute('aria-label', ket);
+    try { localStorage.setItem(kunci + ':tembus', v); } catch (e) { /* penyimpanan penuh */ }
+  }
+  aturTembus(tembus);
+  kepala.addEventListener('pointerdown', ev => {
+    if (ev.button || ev.target.closest('button')) return;
+    const r = el.getBoundingClientRect();
+    geser = { dx: ev.clientX - r.left, dy: ev.clientY - r.top, x0: ev.clientX, y0: ev.clientY };
+    try { kepala.setPointerCapture(ev.pointerId); } catch (e) { /* penunjuk sudah lepas */ }
+  });
+  kepala.addEventListener('pointermove', ev => {
+    if (!geser || (!geser.jalan && Math.hypot(ev.clientX - geser.x0, ev.clientY - geser.y0) < 6)) return;
+    geser.jalan = true;
+    posisi[mode()] = { x: ev.clientX - geser.dx, y: ev.clientY - geser.dy };
+    letak();
+  });
+  ['pointerup', 'pointercancel'].forEach(n => kepala.addEventListener(n, () => { geser = null; }));
+  window.addEventListener('resize', () => { if (!el.hidden) letak(); });
   let penanda = null, hasil = '';
 
   const simpan = () => { try { localStorage.setItem(kunci, JSON.stringify(aktif)); } catch (e) {} };
@@ -283,7 +334,7 @@ function pasang(L, map, opsi) {
     Object.keys(aktif).forEach(id => { if (!LAYERS[id]) return; const r = pesan(id).ringkas; if (r) per.set(r, [...(per.get(r) || []), LAYERS[id].l]); });
     const isiChip = [...per].map(([r, n]) => `<b>${esc(r)}:</b> ${esc(n.join(', '))}`).join('<br>');
     if (chip.innerHTML !== isiChip) chip.innerHTML = isiChip;
-    chip.hidden = !isiChip || !el.hidden;
+    chip.hidden = !isiChip || (!el.hidden && !el.classList.contains('kecil'));
   }
   const tulisStatus = id => {
     tulisChip();
@@ -499,12 +550,14 @@ function pasang(L, map, opsi) {
     const u = ev.target.closest('[data-ulang]'); if (u) { cobaLagi(u.dataset.ulang, true); return; }
     const b = ev.target.closest('[data-a]'); if (!b) return;
     if (b.dataset.a === 'tutup') tutup();
-    else if (b.dataset.a === 'mati') { Object.keys(aktif).forEach(matikan); aktif = {}; hasil = ''; hapusPenanda(); simpan(); susun(); }
+    else if (b.dataset.a === 'tembus') aturTembus(TEMBUS[(TEMBUS.indexOf(tembus) + 1) % TEMBUS.length]);
+    else if (b.dataset.a === 'kecil') { aturKecil(mode() === 'buka'); tulisChip(); }
+    else if(b.dataset.a === 'mati') { Object.keys(aktif).forEach(matikan); aktif = {}; hasil = ''; hapusPenanda(); simpan(); susun(); }
     else if (b.dataset.a === 'cek') cek();
     else if (b.dataset.a === 'periksa') periksa();
   });
   function tutup() { el.hidden = true; hasil = ''; hapusPenanda(); tulisChip(); }
-  const buka = () => { el.hidden = false; susun(); tulisChip(); periksaBilaWaktunya(); };
+  const buka = () => { el.hidden = false; posisi.buka = null; susun(); aturKecil(false); tulisChip(); periksaBilaWaktunya(); };
   chip.addEventListener('click', buka);
   Object.keys(aktif).forEach(id => { daftarkan(id); if (LAYERS[id]) nyalakan(id); else delete aktif[id]; });
 

@@ -462,6 +462,7 @@ html.hemat * { animation: none !important; transition: none !important; }
 <script src="layer-tematik.js"></script>
 <script src="layout-peta.js"></script>
 <script src="citra-aman.js"></script>
+<script src="nama-jalan.js"></script>
 <script src="nama-lokal.js"></script>
 <script src="cari-big.js"></script>
 <script src="cari-lokasi.js"></script>
@@ -1666,9 +1667,9 @@ const MAP = { m: null, base: 'sat', layers: null, me: null, focus: null, draw: n
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
 // Bawaan: satelit + nama tempat & jalan (paling detail). "Satelit tajam" memakai Esri World Imagery (Clarity).
 const BASES = {
-  hyb: [ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', 'Citra, label & jalan © Esri', 19, '🏷️', 'Satelit + nama & jalan'],
+  hyb: [ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', 'Citra © Esri', 19, '🏷️', 'Satelit + nama & jalan'],
   sat: [ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', 'Citra © Esri', 19, '🛰️', 'Satelit'],
-  clr: ['https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', 'Citra (Clarity), label & jalan © Esri', 19, '🔎', 'Satelit tajam + nama & jalan'],
+  clr: ['https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', 'Citra (Clarity) © Esri', 19, '🔎', 'Satelit tajam + nama & jalan'],
   topo: [ESRI + 'World_Topo_Map/MapServer/tile/{z}/{y}/{x}', 'Topografi © Esri', 19, '⛰️', 'Topografi'],
   osm: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png', '© OpenStreetMap', 19, '🛣️', 'Peta jalan'],
 };
@@ -1693,7 +1694,9 @@ function renderMap() {
     MAP.tile = L.tileLayer(BASES[MAP.base][0], { attribution: BASES[MAP.base][1], maxZoom: 22, maxNativeZoom: BASES[MAP.base][2], detectRetina: false, updateWhenZooming: false, keepBuffer: hemat() ? 1 : 2, crossOrigin: 'anonymous' });
     if (window.CitraAman) CitraAman(MAP.tile);
     MAP.tile.addTo(MAP.m);
-    MAP.labels = L.layerGroup([L.tileLayer(ROADS_URL, { maxZoom: 22, maxNativeZoom: 19, pane: 'overlayPane', opacity: .8, crossOrigin: 'anonymous' }), L.tileLayer(LABELS_URL, { maxZoom: 22, maxNativeZoom: 19, pane: 'overlayPane', opacity: .95, crossOrigin: 'anonymous' })]);
+    // Nama dari OpenStreetMap digambar di HP (tajam dan lengkap); label Esri dipakai hanya bila itu belum bisa dimuat.
+    const labelEsri = L.layerGroup([L.tileLayer(ROADS_URL, { maxZoom: 22, maxNativeZoom: 19, pane: 'overlayPane', opacity: .8, crossOrigin: 'anonymous' }), L.tileLayer(LABELS_URL, { maxZoom: 22, maxNativeZoom: 19, pane: 'overlayPane', opacity: .95, crossOrigin: 'anonymous' })]);
+    MAP.labels = window.NamaJalan ? NamaJalan.lapisan({ cadangan: labelEsri }) : labelEsri;
     if (DENGAN_NAMA.includes(MAP.base)) MAP.labels.addTo(MAP.m);
     L.control.scale({ imperial: false, position: 'bottomright', maxWidth: 90 }).addTo(MAP.m);
     MAP.layers = L.layerGroup().addTo(MAP.m);

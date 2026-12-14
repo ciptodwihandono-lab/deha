@@ -1664,10 +1664,11 @@ const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
 const BASES = {
   hyb: [ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', 'Citra, label & jalan © Esri', 19, '🏷️', 'Satelit + nama & jalan'],
   sat: [ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', 'Citra © Esri', 19, '🛰️', 'Satelit'],
-  clr: ['https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', 'Citra (Clarity) © Esri', 19, '🔎', 'Satelit tajam'],
+  clr: ['https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', 'Citra (Clarity), label & jalan © Esri', 19, '🔎', 'Satelit tajam + nama & jalan'],
   topo: [ESRI + 'World_Topo_Map/MapServer/tile/{z}/{y}/{x}', 'Topografi © Esri', 19, '⛰️', 'Topografi'],
   osm: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png', '© OpenStreetMap', 19, '🛣️', 'Peta jalan'],
 };
+const DENGAN_NAMA = ['hyb', 'clr']; // peta dasar yang ditumpangi nama tempat & jalan
 const LABELS_URL = ESRI + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}';
 const ROADS_URL = ESRI + 'Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}';
 /* Pin peta berbentuk tetes dengan ikon kelompok di dalam lingkaran putih. */
@@ -1687,7 +1688,7 @@ function renderMap() {
     if (!BASES[MAP.base]) MAP.base = 'hyb';
     MAP.tile = L.tileLayer(BASES[MAP.base][0], { attribution: BASES[MAP.base][1], maxZoom: 22, maxNativeZoom: BASES[MAP.base][2], detectRetina: false, updateWhenZooming: false, keepBuffer: hemat() ? 1 : 2 }).addTo(MAP.m);
     MAP.labels = L.layerGroup([L.tileLayer(ROADS_URL, { maxZoom: 22, maxNativeZoom: 19, pane: 'overlayPane', opacity: .8 }), L.tileLayer(LABELS_URL, { maxZoom: 22, maxNativeZoom: 19, pane: 'overlayPane', opacity: .95 })]);
-    if (MAP.base === 'hyb') MAP.labels.addTo(MAP.m);
+    if (DENGAN_NAMA.includes(MAP.base)) MAP.labels.addTo(MAP.m);
     L.control.scale({ imperial: false, position: 'bottomright', maxWidth: 90 }).addTo(MAP.m);
     MAP.layers = L.layerGroup().addTo(MAP.m);
     // Layer tematik (Kemenhut, BIG, global): daftar, warna, dan cek data ada di layer-tematik.js.
@@ -1814,7 +1815,7 @@ $('mDraw').addEventListener('click', () => {
 function setBaseStyle(k) {
   if (!BASES[k] || !MAP.m) return; MAP.base = k; const b = BASES[k];
   MAP.tile.setUrl(b[0]); MAP.tile.options.attribution = b[1]; MAP.m.attributionControl && MAP.m.attributionControl._update && MAP.m.attributionControl._update();
-  if (k === 'hyb') MAP.labels.addTo(MAP.m); else MAP.labels.remove();
+  if (DENGAN_NAMA.includes(k)) MAP.labels.addTo(MAP.m); else MAP.labels.remove();
   try { localStorage.setItem('survei-kehati-base', k); } catch (e) {}
   const pop = document.querySelector('.basepop'); if (pop) pop.remove();
   $('mBase').title = 'Gaya peta: ' + b[4]; toast('Gaya peta: ' + b[4]);

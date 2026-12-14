@@ -77,8 +77,9 @@ function parseCoord(q) {
 let hits = [], online = { q: '', hasil: null, sibuk: false }, big = { q: '', k: null }, penanda = null, garis = null, timer = null;
 
 function milikSendiri(q) {
-  const cocok = s => String(s || '').toLowerCase().includes(q), out = [];
-  for (const t of S.titik) if (cocok(`${t.nama} ${t.ket || ''}`)) out.push({ grp: 'Titik saya', lat: t.lat, lon: t.lon, label: t.nama || 'Titik', sub: t.ket || '' });
+  // "pantai cemara, jambi" juga menemukan titik bernama "Pantai Cemara".
+  const inti = q.split(',')[0].trim(), cocok = s => { const t = String(s || '').trim().toLowerCase(); return t.includes(inti) || (t.length > 5 && q.includes(t)); }, out = [];
+  for (const t of S.titik) if ((cocok(t.nama) || cocok(t.ket))) out.push({ grp: 'Titik saya', lat: t.lat, lon: t.lon, label: t.nama || 'Titik', sub: t.ket || '' });
   for (const s of Object.values(S.surveys)) {
     const pos = s.mulai && s.mulai.lat != null ? s.mulai : Object.values(s.obs || {}).find(o => o.lat != null);
     if (pos && cocok(`${surveyName(s)} ${s.lokasi || ''}`)) out.push({ grp: 'Survei saya', lat: pos.lat, lon: pos.lon, label: surveyName(s), sub: s.lokasi || '' });
@@ -109,7 +110,8 @@ function tampil() {
         else if (b.galat) html += `<div class="ket">${judul}: server BIG tidak menjawab.</div>`;
         if (b.lebih) html += `<div class="ket">Masih ada ${b.lebih} desa bernama mirip. Tambahkan nama kecamatan atau kabupaten, mis. “${esc(q)}, sleman”.</div>`;
       };
-      bagian('Desa/kelurahan', k.desa, 'Desa dan kelurahan (BIG)');
+      if (k.desa.mirip) html += '<div class="ket">Nama itu tidak tercatat sebagai desa. Di bawah ini desa dengan nama mirip. Tandai lokasinya dengan Buat titik dan beri nama, supaya bisa dicari lagi.</div>';
+      bagian('Desa/kelurahan', k.desa, k.desa.mirip ? 'Desa bernama mirip (BIG)' : 'Desa dan kelurahan (BIG)');
       bagian('Dusun dan kampung', k.rupa, 'Dusun, kampung, nama rupabumi (BIG)');
     }
     if (sudah && online.hasil) online.hasil.forEach(tambah);
@@ -169,7 +171,7 @@ async function pergi(h) {
   });
   isi.querySelector('[data-c="hapus"]').addEventListener('click', hapusPenanda);
   const icon = L.divIcon({ className: '', iconSize: [30, 40], iconAnchor: [15, 39], popupAnchor: [0, -34], html: '<svg width="30" height="40" viewBox="0 0 30 40"><path d="M15 1C7.3 1 1.5 6.9 1.5 14.3 1.5 24.5 15 39 15 39s13.5-14.5 13.5-24.7C28.5 6.9 22.7 1 15 1z" fill="#6a3fb5" stroke="#fff" stroke-width="2"/><circle cx="15" cy="14.5" r="5" fill="#fff"/></svg>' });
-  penanda = L.marker([h.lat, h.lon], { icon, zIndexOffset: 600 }).addTo(MAP.m).bindPopup(isi, { minWidth: 220, autoPanPaddingTopLeft: [62, 66] });
+  penanda = L.marker([h.lat, h.lon], { icon, zIndexOffset: 600 }).addTo(MAP.m).bindPopup(isi, { minWidth: 200, maxWidth: Math.min(280, innerWidth - 120), autoPanPaddingTopLeft: [62, 66] });
   if (h.bidang) garis = L.polygon(h.bidang, { color: '#ffd400', weight: 3, fillOpacity: 0.08, interactive: false }).addTo(MAP.m);
   if (h.batas) MAP.m.fitBounds(h.batas, { maxZoom: 17, animate: false }); else MAP.m.setView([h.lat, h.lon], Math.max(MAP.m.getZoom(), 16), { animate: false });
   penanda.openPopup();

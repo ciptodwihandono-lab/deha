@@ -26,7 +26,10 @@ const sql = s => s.replace(/'/g, "''");
 const rapat = s => String(s || '').toUpperCase().replace(/[^\p{L}\p{N}]/gu, '');
 /* "Sungai Jaya" harus juga menemukan "SUNGAIJAYA": spasi boleh ada atau tidak. */
 const cocok = (kolom, kata) => `UPPER(${kolom}) LIKE '%${sql(kata.join('%'))}%'`;
-const diWilayah = kata => `(${['WADMKC', 'WADMKK', 'WADMPR'].map(k => cocok(k, kata)).join(' OR ')})`;
+const diWilayah = kata => `(${['WADMKC', 'WADMKK', 'WADMPR'].map(k => cocok(k, kata)).join(' OR ')} OR UPPER(WADMKC) = '${sql([...kata.join('')].join(' '))}')`;
+const rapikanNama = s => /^(\p{L} )+\p{L}$/u.test(String(s || '').trim()) ? String(s).replace(/ /g, '') : s;
+/* Nama alam yang sering tidak tercatat (pantai, muara, pulau): desanya dicari dari kata sisanya. */
+const KATA_ALAM = /^(PANTAI|MUARA|KUALA|SUNGAI|PULAU|TANJUNG|UJUNG|TELUK|GUNUNG|BUKIT|DANAU|RAWA|HUTAN|MANGROVE|KAWASAN|TAMAN|NASIONAL|SUAKA|MARGASATWA|CAGAR|ALAM|WISATA|PELABUHAN|DERMAGA|AIR|TERJUN|PASIR|KEE)$/;
 
 /* "desa wonorejo, pasuruan" atau "wonorejo pasuruan" atau "kecamatan pekutatan". */
 function urai(q) {
@@ -65,7 +68,15 @@ const peringkat = (nama, dicari) => { const a = rapat(nama); return a === dicari
 async function cariDesa(u, pusat) {
   const dicari = rapat((u.kecamatan ? [] : u.nama).join('')) || '';
   const isi = { where: syaratDesa(u), outFields: 'OBJECTID,WADMKD,WADMKC,WADMKK,WADMPR', returnGeometry: false, resultRecordCount: 600 };
-  let semua = await tanya(DESA, isi, 60000);
+  let semua = await tanya(DESA, isi, 60000), mirip = false;
+  let awal = 0;
+  while (!u.kecamatan && awal < u.nama.length - 1 && KATA_ALAM.test(u.nama[awal])) awal++;
+  if (awal && semua.length < 3) {
+    const sisa = await tanya(DESA, { ...isi, where: syaratDesa({ ...u, nama: u.nama.slice(awal) }) }, 60000);
+    const ada = new Set(semua.map(x => x.attributes.OBJECTID));
+    mirip = !semua.length && sisa.length > 0;
+    semua = semua.concat(sisa.filter(x => !ada.has(x.attributes.OBJECTID)));
+  }
   const dekat = new Set();
   // Nama pasaran (Sukamaju, Wonorejo): yang dekat tampilan peta didahulukan.
   if (semua.length > 15 && pusat) {
@@ -80,8 +91,8 @@ async function cariDesa(u, pusat) {
   const urut = semua.map(f => f.attributes).filter(a => a.WADMKD)
     .sort((a, b) => nilai(a) - nilai(b) || String(a.WADMPR).localeCompare(b.WADMPR) || String(a.WADMKD).localeCompare(b.WADMKD));
   return {
-    lebih: Math.max(0, urut.length - 20),
-    hasil: urut.slice(0, 20).map(a => ({ oid: a.OBJECTID, label: a.WADMKD, sub: `Desa/kel. · Kec. ${a.WADMKC || '?'} · ${a.WADMKK || '?'} · ${a.WADMPR || '?'}` }))
+    mirip, lebih: Math.max(0, urut.length - 20),
+    hasil: urut.slice(0, 20).map(a => ({ oid: a.OBJECTID, label: a.WADMKD, sub: `Desa/kel. · Kec. ${rapikanNama(a.WADMKC) || '?'} · ${a.WADMKK || '?'} · ${a.WADMPR || '?'}` }))
   };
 }
 

@@ -68,6 +68,10 @@
   #btnSheet{position:absolute;right:10px;top:calc(10px + env(safe-area-inset-top));z-index:6;
     min-height:44px;padding:0 13px;font:13px Georgia,serif;color:var(--gold);background:rgba(10,10,12,.86);
     border:1px solid var(--line);border-radius:22px;cursor:pointer;touch-action:manipulation}
+  #btnReset{display:block;width:100%;min-height:44px;margin:12px 0 0;padding:0 14px;font:13.5px Georgia,serif;
+    color:var(--gold);background:#1b1d21;border:1px solid var(--line);border-radius:8px;cursor:pointer;
+    touch-action:manipulation}
+  #btnReset:active{background:#3e3a30}
   .credit{font-size:10.5px;color:var(--muted);line-height:1.55;margin-top:14px;border-top:1px solid #24262b;padding-top:12px}
   .credit b{color:var(--gold);font-weight:400}
 
@@ -139,6 +143,7 @@
   <div class="row"><label for="rHead">Arah bidikan</label><input type="range" id="rHead" min="0" max="355" step="5" value="0"><span class="val" id="vHead">0&deg;</span></div>
   <div class="row"><label for="rFov">Sudut pandang</label><input type="range" id="rFov" min="30" max="120" step="5" value="90"><span class="val" id="vFov">90&deg;</span></div>
   <div class="row"><label for="rEye">Tinggi mata (m)</label><input type="text" id="rEye" value="1,7" inputmode="decimal"></div>
+  <button type="button" id="btnReset">Nilai awal</button>
 
   <div class="credit">
     Analisis 3D dihitung di HP dan ditampilkan sebagai <b>overlay</b> di atas terrain, mengikuti cara kerja
@@ -399,12 +404,14 @@
       });
     });
 
+    const sync = {};
     function syncRange(id, key, fmt) {
       const r = el(id);
       const upd = () => { CFG[key] = +r.value; el('v' + id.slice(1)).innerHTML = fmt(+r.value); };
       r.value = CFG[key];              // nilai tersimpan dipakai lebih dulu
       r.addEventListener('input', () => { upd(); simpanCFG(); });
       upd();
+      sync[key] = () => { r.value = CFG[key]; upd(); };
     }
     el('rEye').value = String(CFG.eye).replace('.', ',');
     syncRange('rFar', 'far', v => (v / 1000).toFixed(1).replace('.', ',') + ' km');
@@ -416,6 +423,19 @@
       CFG.eye = Number.isFinite(v) && v >= 0 && v < 200 ? v : 1.7;
       el('rEye').value = String(CFG.eye).replace('.', ',');
       simpanCFG();
+    });
+
+    // Kembalikan jarak bidikan, kemiringan, arah, sudut pandang dan tinggi mata ke nilai awal.
+    el('btnReset').addEventListener('click', () => {
+      Object.assign(CFG, { far: 2500, tilt: 85, heading: 0, fov: 90, eye: 1.7 });
+      ['far', 'tilt', 'heading', 'fov'].forEach(k => sync[k]());
+      el('rEye').value = String(CFG.eye).replace('.', ',');
+      clearTimeout(simpanTimer);
+      try { localStorage.removeItem(CFGKEY); } catch (e) {}
+      stat('pengaturan kembali ke nilai awal');
+      const b = el('btnReset');
+      b.textContent = 'Nilai awal dikembalikan';
+      setTimeout(() => { b.textContent = 'Nilai awal'; }, 1600);
     });
 
     const sheet = el('sheet');

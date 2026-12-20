@@ -48,6 +48,8 @@ async function trimTiles() {
 // Layer tematik yang simpanannya lewat 7 hari tetap langsung tampil, lalu diambil ulang di belakang layar.
 const TEMATIK_HOSTS = TILE_HOSTS.filter((h) => !['server.arcgisonline.com', 'clarity.maptiles.arcgis.com', 'tile.openstreetmap.org'].includes(h));
 const UMUR_TEMATIK = 7 * 864e5;
+const UMUR_KOSONG = 10 * 60e3;   // potongan tematik yang kosong diambil ulang setelah 10 menit
+const UKURAN_KOSONG = 2400;      // PNG transparan: ±890 B (256 px) dan ±2.230 B (512 px)
 async function simpanTile(c, url, res) {
   const headers = { 'content-type': res.headers.get('content-type'), 'x-disimpan': String(Date.now()) };
   await c.put(url, new Response(await res.blob(), { headers }));
@@ -61,8 +63,12 @@ async function tile(e) {
     if (res.ok && res.type !== 'opaque' && /^image\//.test(res.headers.get('content-type') || '')) e.waitUntil(simpanTile(c, req.url, res.clone()).catch(() => {}));
     return res;
   });
-  if (hit && !req.url.includes('segar=1')) {
-    if (TEMATIK_HOSTS.includes(new URL(req.url).hostname) && Date.now() - (hit.headers.get('x-disimpan') || 0) > UMUR_TEMATIK) e.waitUntil(ambil().catch(() => {}));
+  const tema = TEMATIK_HOSTS.includes(new URL(req.url).hostname);
+  // Potongan layer tematik yang kosong (transparan) hanya dipercaya sebentar: server penyedia kadang membalas
+  // kosong saat sibuk, dan potongan kosong itu tidak boleh menutupi layer berhari-hari.
+  const kosongLama = hit && tema && Date.now() - (hit.headers.get('x-disimpan') || 0) > UMUR_KOSONG && (await hit.clone().blob()).size < UKURAN_KOSONG;
+  if (hit && !kosongLama && !req.url.includes('segar=1')) {
+    if (tema && Date.now() - (hit.headers.get('x-disimpan') || 0) > UMUR_TEMATIK) e.waitUntil(ambil().catch(() => {}));
     return hit;
   }
   try { return await ambil(); } catch (err) { if (hit) return hit; throw err; }
